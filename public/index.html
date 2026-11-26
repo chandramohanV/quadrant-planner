@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Quadrant — Eisenhower Planner</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+:root{
+  --bg:#f4f2ee; --panel:#ffffff; --ink:#17181b; --muted:#6b6f76; --line:#e3e0d9; --chip:#ece9e3;
+  --q1:#d9402b; --q2:#2f6fd6; --q3:#d99a1c; --q4:#7d838c;
+  --q1s:#fbe9e6; --q2s:#e7effc; --q3s:#fbf2de; --q4s:#eeeff1;
+  --r:14px; --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 14px rgba(0,0,0,.05);
+  font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, Inter, sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#111214; --panel:#1a1c20; --ink:#ecedee; --muted:#9aa0a8; --line:#2a2d33; --chip:#24272c;
+    --q1s:#3a1f1b; --q2s:#1a2840; --q3s:#3a2f17; --q4s:#25272b; --shadow:none; }
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);-webkit-tap-highlight-color:transparent}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+.app{max-width:1280px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 16px calc(90px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:750;font-size:20px;letter-spacing:-.02em;margin-right:auto}
+.logo{width:28px;height:28px;display:grid;grid-template-columns:1fr 1fr;gap:2px;border-radius:7px;overflow:hidden}
+.logo i:nth-child(1){background:var(--q1)}.logo i:nth-child(2){background:var(--q2)}.logo i:nth-child(3){background:var(--q3)}.logo i:nth-child(4){background:var(--q4)}
+.seg{display:inline-flex;background:var(--chip);border-radius:999px;padding:3px}
+.seg button{border:0;background:transparent;padding:7px 14px;border-radius:999px;font-weight:600;font-size:14px;color:var(--muted)}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
+.iconbtn{border:1px solid var(--line);background:var(--panel);width:38px;height:38px;border-radius:12px;display:grid;place-items:center}
+.boards{display:flex;gap:8px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none}
+.boards::-webkit-scrollbar{display:none}
+.board{flex:none;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:7px 14px;font-weight:600;font-size:14px;display:flex;align-items:center;gap:8px}
+.board.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.board .n{font-size:12px;opacity:.6;font-weight:500}
+.board.add{border-style:dashed;color:var(--muted)}
+/* Matrix */
+.axis{display:grid;grid-template-columns:22px 1fr 1fr;gap:12px;align-items:center;margin-bottom:6px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.axis span{text-align:center}
+.matrix-wrap{display:grid;grid-template-columns:22px 1fr;gap:12px}
+.vaxis{display:grid;grid-template-rows:1fr 1fr;gap:12px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.vaxis span{writing-mode:vertical-rl;transform:rotate(180deg);text-align:center}
+.matrix{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(300px,auto);gap:12px}
+.quad{background:var(--panel);border-radius:var(--r);box-shadow:var(--shadow);border:1px solid var(--line);display:flex;flex-direction:column;min-width:0;transition:outline .1s}
+.quad.over{outline:3px dashed var(--qc);outline-offset:-3px}
+.qhead{padding:14px 16px 10px;display:flex;align-items:flex-start;gap:10px;border-bottom:1px solid var(--line)}
+.qbadge{width:30px;height:30px;border-radius:9px;background:var(--qc);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
+.qtitle{font-weight:750;font-size:16px;letter-spacing:-.01em}
+.qsub{font-size:12.5px;color:var(--muted);margin-top:1px}
+.qcount{margin-left:auto;font-size:12px;font-weight:700;background:var(--qs);color:var(--qc);padding:3px 9px;border-radius:999px}
+.qlist{padding:10px;display:flex;flex-direction:column;gap:7px;flex:1}
+.qadd{display:flex;gap:6px;padding:0 10px 10px}
+.qadd input{flex:1;min-width:0;border:1px dashed var(--line);background:transparent;border-radius:10px;padding:9px 12px;font-size:14px}
+.qadd input:focus{outline:none;border-style:solid;border-color:var(--qc)}
+.empty{color:var(--muted);font-size:13px;text-align:center;padding:18px 8px;opacity:.8}
+.card{display:flex;align-items:flex-start;gap:10px;background:var(--qs);border-radius:10px;padding:9px 10px;border-left:3px solid var(--qc);user-select:none}
+.card[draggable=true]{cursor:grab}
+.card.dragging{opacity:.4}
+.card.done .ct{text-decoration:line-through;color:var(--muted)}
+.check{flex:none;width:20px;height:20px;border-radius:6px;border:2px solid var(--qc);background:transparent;margin-top:1px;display:grid;place-items:center;padding:0}
+.check.on{background:var(--qc)}
+.check.on::after{content:"";width:9px;height:5px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg) translate(1px,-1px)}
+.cbody{flex:1;min-width:0}
+.ct{font-size:14.5px;font-weight:550;line-height:1.3;word-wrap:break-word}
+.cmeta{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;font-size:12px;color:var(--muted)}
+.tag{background:var(--panel);border-radius:6px;padding:1px 7px}
+.tag.late{color:var(--q1);font-weight:650}
+.cact{display:flex;gap:2px;flex:none}
+.mini{border:0;background:transparent;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--muted)}
+.mini:hover{background:var(--panel);color:var(--ink)}
+/* List */
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.toolbar input,.toolbar select{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 12px;font-size:14px}
+.toolbar input{flex:1;min-width:160px}
+.group{margin-bottom:18px}
+.ghead{display:flex;align-items:center;gap:10px;margin:0 0 8px}
+.ghead h3{margin:0;font-size:15px}
+.ghead .qcount{margin-left:0}
+.rows{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:11px 14px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row .ct{flex:1;cursor:pointer}
+.row.done .ct{text-decoration:line-through;color:var(--muted)}
+.row .cmeta{margin:0}
+.dots{display:flex;gap:4px}
+.dot{width:22px;height:22px;border-radius:7px;border:0;font-size:11px;font-weight:800;color:#fff;opacity:.28;padding:0}
+.dot.on{opacity:1}
+.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;border-top:3px solid var(--qc);cursor:pointer}
+.stat b{font-size:22px;display:block}
+.stat span{font-size:12px;color:var(--muted)}
+/* FAB */
+.fab{position:fixed;right:20px;bottom:calc(20px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:18px;border:0;background:var(--ink);color:var(--bg);font-size:28px;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:20}
+/* Sheet */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;z-index:40;align-items:center;justify-content:center;padding:16px}
+.scrim.open{display:flex}
+.sheet{background:var(--panel);width:100%;max-width:520px;border-radius:20px;padding:20px;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.sheet h2{margin:0 0 14px;font-size:18px}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:5px;text-transform:uppercase;letter-spacing:.05em}
+.field input,.field textarea,.field select{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:15px}
+.field textarea{min-height:70px;resize:vertical}
+.grid3{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.1fr) minmax(0,.8fr);gap:8px}
+.grid3 input{min-width:0}
+.qpick{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.qpick button{border:2px solid transparent;background:var(--qs);color:var(--ink);border-radius:10px;padding:9px;text-align:left;font-size:13px;font-weight:650}
+.qpick button small{display:block;font-weight:500;color:var(--muted);font-size:11.5px}
+.qpick button.on{border-color:var(--qc)}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:11px;padding:10px 14px;font-weight:650;font-size:14px;display:inline-flex;align-items:center;gap:7px}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);margin-left:auto}
+.btn.gcal{background:#1a73e8;color:#fff;border-color:#1a73e8}
+.btn.danger{color:var(--q1)}
+.menu{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px;z-index:50;display:none;min-width:200px}
+.menu.open{display:block}
+.menu button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:9px 12px;border-radius:8px;font-size:14px}
+.menu button:hover{background:var(--chip)}
+.toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:.2s;z-index:60;pointer-events:none}
+.toast.show{opacity:1;transform:translateX(-50%)}
+/* Mobile */
+@media (max-width:760px){
+  .app{padding-left:12px;padding-right:12px}
+  .axis,.vaxis{display:none}
+  .matrix-wrap{grid-template-columns:1fr}
+  .matrix{grid-template-columns:1fr;grid-auto-rows:auto}
+  .quad{min-height:0}
+  .qlist{min-height:40px}
+  .summary{grid-template-columns:repeat(2,1fr)}
+  .scrim{align-items:flex-end;padding:0}
+  .sheet{border-radius:20px 20px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+  .row{flex-wrap:wrap}
+  .row .ct{flex-basis:calc(100% - 44px)}
+  .row .rowside{width:100%;display:flex;justify-content:space-between;align-items:center;padding-left:32px}
+  .cact .hide-m{display:none}
+}
+@media (min-width:761px){ .row .rowside{display:flex;gap:12px;align-items:center} }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand"><div class="logo"><i></i><i></i><i></i><i></i></div>Quadrant</div>
+    <div class="seg" role="tablist">
+      <button id="vMatrix" class="on">Matrix</button>
+      <button id="vList">All tasks</button>
+    </div>
+    <button class="iconbtn" id="moreBtn" aria-label="More">⋯</button>
+  </header>
+  <nav class="boards" id="boards"></nav>
+  <main id="main"></main>
+</div>
+<button class="fab" id="fab" aria-label="Add task">+</button>
+
+<div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
+<div class="menu" id="menu"></div>
+<div class="toast" id="toast"></div>
+<input type="file" id="importFile" accept="application/json" hidden>
+
+<script>
+const Q = {
+  1:{name:"Do first",  sub:"Urgent & important",          c:"var(--q1)", s:"var(--q1s)"},
+  2:{name:"Schedule",  sub:"Important, not urgent",       c:"var(--q2)", s:"var(--q2s)"},
+  3:{name:"Delegate",  sub:"Urgent, not important",       c:"var(--q3)", s:"var(--q3s)"},
+  4:{name:"Eliminate", sub:"Neither urgent nor important",c:"var(--q4)", s:"var(--q4s)"},
+};
+const KEY = "quadrant-planner-v1";
+const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function defaultState(){
+  const b1 = {id:uid(), name:"Personal"}, b2 = {id:uid(), name:"Work"};
+  return { boards:[b1,b2], active:b1.id, view:"matrix", listBoard:"all", listStatus:"open", listSort:"due",
+    tasks:[
+      {id:uid(), boardId:b1.id, q:1, title:"Pay electricity bill", notes:"", date:today(), time:"", dur:30, done:false, created:Date.now()},
+      {id:uid(), boardId:b1.id, q:2, title:"Plan weekly workouts", notes:"", date:"", time:"", dur:60, done:false, created:Date.now()},
+      {id:uid(), boardId:b2.id, q:2, title:"Draft Q1 roadmap", notes:"Tap a task to edit · drag between quadrants on desktop", date:"", time:"", dur:90, done:false, created:Date.now()},
+      {id:uid(), boardId:b2.id, q:3, title:"Reply to vendor emails", notes:"", date:"", time:"", dur:30, done:false, created:Date.now()},
+    ]};
+}
+function today(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+let S;
+try { S = JSON.parse(localStorage.getItem(KEY)) } catch(e) {}
+if (!S || !Array.isArray(S.boards) || !S.boards.length) S = defaultState();
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)) } catch(e) {} };
+const board = id => S.boards.find(b => b.id === id);
+const task = id => S.tasks.find(t => t.id === id);
+
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),1800); }
+
+/* ---------- Google Calendar & ICS ---------- */
+function pad(n){return String(n).padStart(2,"0")}
+function fmtLocal(d){return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"T"+pad(d.getHours())+pad(d.getMinutes())+"00"}
+function fmtDay(d){return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())}
+function eventRange(t){
+  const date = t.date || today();
+  if (t.time){
+    const start = new Date(date+"T"+t.time);
+    const end = new Date(start.getTime() + (Number(t.dur)||30)*60000);
+    return {allDay:false, start, end};
+  }
+  const start = new Date(date+"T00:00"); const end = new Date(start); end.setDate(end.getDate()+1);
+  return {allDay:true, start, end};
+}
+function details(t){ const b=board(t.boardId); return (t.notes? t.notes+"\n\n" : "") + `Eisenhower: Q${t.q} · ${Q[t.q].name} (${Q[t.q].sub})` + (b? `\nBoard: ${b.name}`:""); }
+function gcalUrl(t){
+  const r = eventRange(t);
+  const dates = r.allDay ? fmtDay(r.start)+"/"+fmtDay(r.end) : fmtLocal(r.start)+"/"+fmtLocal(r.end);
+  const p = new URLSearchParams({action:"TEMPLATE", text:t.title, dates, details:details(t)});
+  if (!r.allDay) p.set("ctz", Intl.DateTimeFormat().resolvedOptions().timeZone);
+  return "https://calendar.google.com/calendar/render?" + p.toString();
+}
+function openGcal(t){ window.open(gcalUrl(t), "_blank", "noopener"); }
+function icsEscape(s){return String(s).replace(/\\/g,"\\\\").replace(/\n/g,"\\n").replace(/[,;]/g,m=>"\\"+m)}
+function downloadICS(list){
+  const lines = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Quadrant//Planner//EN","CALSCALE:GREGORIAN"];
+  const stamp = new Date().toISOString().replace(/[-:]/g,"").split(".")[0]+"Z";
+  list.forEach(t=>{
+    const r = eventRange(t);
+    lines.push("BEGIN:VEVENT","UID:"+t.id+"@quadrant","DTSTAMP:"+stamp,
+      r.allDay ? "DTSTART;VALUE=DATE:"+fmtDay(r.start) : "DTSTART:"+fmtLocal(r.start),
+      r.allDay ? "DTEND;VALUE=DATE:"+fmtDay(r.end) : "DTEND:"+fmtLocal(r.end),
+      "SUMMARY:"+icsEscape(t.title),"DESCRIPTION:"+icsEscape(details(t)),"CATEGORIES:Q"+t.q+" "+Q[t.q].name,"END:VEVENT");
+  });
+  lines.push("END:VCALENDAR");
+  const blob = new Blob([lines.join("\r\n")], {type:"text/calendar"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = list.length===1 ? list[0].title.replace(/[^\w-]+/g,"_").slice(0,40)+".ics" : "quadrant-tasks.ics";
+  a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+}
+
+/* ---------- Rendering ---------- */
+function metaTags(t, showBoard){
+  const out = [];
+  if (showBoard){ const b = board(t.boardId); if (b) out.push(`<span class="tag">${esc(b.name)}</span>`); }
+  if (t.date){
+    const late = !t.done && t.date < today();
+    const d = new Date(t.date+"T00:00");
+    const label = t.date===today() ? "Today" : d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
+    out.push(`<span class="tag ${late?"late":""}">📅 ${label}${t.time?" · "+t.time:""}</span>`);
+  }
+  if (t.notes) out.push(`<span class="tag">📝</span>`);
+  return out.join("");
+}
+function sortTasks(arr){
+  return arr.slice().sort((a,b)=> (a.done-b.done) || ((a.date||"9999")+(a.time||"99")).localeCompare((b.date||"9999")+(b.time||"99")) || a.created-b.created);
+}
+function renderBoards(){
+  const counts = id => S.tasks.filter(t=>t.boardId===id && !t.done).length;
+  let h = "";
+  if (S.view==="list") h += `<button class="board ${S.listBoard==="all"?"on":""}" data-board="all">All boards <span class="n">${S.tasks.filter(t=>!t.done).length}</span></button>`;
+  S.boards.forEach(b=>{
+    const on = S.view==="list" ? S.listBoard===b.id : S.active===b.id;
+    h += `<button class="board ${on?"on":""}" data-board="${b.id}">${esc(b.name)} <span class="n">${counts(b.id)}</span></button>`;
+  });
+  h += `<button class="board add" id="addBoard">+ New matrix</button>`;
+  $("#boards").innerHTML = h;
+}
+function renderMatrix(){
+  const tasks = S.tasks.filter(t=>t.boardId===S.active);
+  let h = `<div class="axis"><i></i><span>Urgent</span><span>Not urgent</span></div>
+  <div class="matrix-wrap"><div class="vaxis"><span>Important</span><span>Not important</span></div><div class="matrix">`;
+  [1,2,3,4].forEach(q=>{
+    const list = sortTasks(tasks.filter(t=>t.q===q));
+    const open = list.filter(t=>!t.done).length;
+    h += `<section class="quad" data-q="${q}" style="--qc:${Q[q].c};--qs:${Q[q].s}">
+      <div class="qhead"><div class="qbadge">${q}</div><div><div class="qtitle">${Q[q].name}</div><div class="qsub">${Q[q].sub}</div></div><span class="qcount">${open}</span></div>
+      <div class="qlist">${list.length? list.map(t=>cardHTML(t)).join("") : `<div class="empty">Drop or add tasks here</div>`}</div>
+      <form class="qadd" data-q="${q}"><input placeholder="+ Add to ${Q[q].name.toLowerCase()}…" enterkeyhint="done" aria-label="Quick add"></form>
+    </section>`;
+  });
+  h += `</div></div>`;
+  $("#main").innerHTML = h;
+}
+function cardHTML(t){
+  return `<div class="card ${t.done?"done":""}" draggable="true" data-id="${t.id}">
+    <button class="check ${t.done?"on":""}" data-act="toggle" aria-label="Done"></button>
+    <div class="cbody" data-act="edit"><div class="ct">${esc(t.title)}</div><div class="cmeta">${metaTags(t,false)}</div></div>
+    <div class="cact">
+      <button class="mini hide-m" data-act="gcal" title="Add to Google Calendar">📆</button>
+      <button class="mini" data-act="menu" title="More">⋮</button>
+    </div></div>`;
+}
+function renderList(){
+  const q = (S.search||"").toLowerCase();
+  let tasks = S.tasks.filter(t => S.listBoard==="all" || t.boardId===S.listBoard);
+  const statsBase = tasks;
+  if (S.listStatus==="open") tasks = tasks.filter(t=>!t.done);
+  if (S.listStatus==="done") tasks = tasks.filter(t=>t.done);
+  if (q) tasks = tasks.filter(t => (t.title+" "+t.notes).toLowerCase().includes(q));
+  const showBoard = S.listBoard==="all";
+  let h = `<div class="summary">${[1,2,3,4].map(n=>`<div class="stat" data-jump="${n}" style="--qc:${Q[n].c}"><b>${statsBase.filter(t=>t.q===n&&!t.done).length}</b><span>Q${n} · ${Q[n].name}</span></div>`).join("")}</div>
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Search tasks…" value="${esc(S.search||"")}">
+    <select id="status"><option value="open">Open</option><option value="done">Completed</option><option value="all">All</option></select>
+    <select id="sort"><option value="due">Group by quadrant · by due date</option><option value="flat">Flat list · by due date</option></select>
+    <button class="btn" id="exportIcs" title="Download visible tasks as .ics">⬇ .ics</button>
+  </div>`;
+  const row = t => `<div class="row ${t.done?"done":""}" data-id="${t.id}" style="--qc:${Q[t.q].c}">
+      <button class="check ${t.done?"on":""}" data-act="toggle" aria-label="Done"></button>
+      <div class="ct" data-act="edit">${esc(t.title)}</div>
+      <div class="rowside"><div class="cmeta">${metaTags(t,showBoard)}</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <div class="dots">${[1,2,3,4].map(n=>`<button class="dot ${t.q===n?"on":""}" style="background:${Q[n].c}" data-move="${n}" title="Move to Q${n} · ${Q[n].name}">${n}</button>`).join("")}</div>
+          <button class="mini" data-act="gcal" title="Add to Google Calendar">📆</button>
+        </div></div></div>`;
+  if (!tasks.length) h += `<div class="rows"><div class="empty">No tasks match.</div></div>`;
+  else if (S.listSort==="flat") h += `<div class="rows">${sortTasks(tasks).map(row).join("")}</div>`;
+  else [1,2,3,4].forEach(n=>{
+    const g = sortTasks(tasks.filter(t=>t.q===n)); if (!g.length) return;
+    h += `<div class="group" id="g${n}" style="--qc:${Q[n].c};--qs:${Q[n].s}"><div class="ghead"><div class="qbadge">${n}</div><h3>${Q[n].name} <span style="color:var(--muted);font-weight:500;font-size:13px">· ${Q[n].sub}</span></h3><span class="qcount">${g.length}</span></div><div class="rows">${g.map(row).join("")}</div></div>`;
+  });
+  $("#main").innerHTML = h;
+  $("#status").value = S.listStatus; $("#sort").value = S.listSort;
+}
+function render(){
+  $("#vMatrix").classList.toggle("on", S.view==="matrix");
+  $("#vList").classList.toggle("on", S.view==="list");
+  if (!board(S.active)) S.active = S.boards[0].id;
+  if (S.listBoard!=="all" && !board(S.listBoard)) S.listBoard = "all";
+  renderBoards();
+  S.view==="matrix" ? renderMatrix() : renderList();
+  save();
+}
+
+/* ---------- Task editor ---------- */
+function openEditor(t){
+  const isNew = !t;
+  t = t ? {...t} : {id:uid(), boardId: S.view==="list" && S.listBoard!=="all" ? S.listBoard : S.active, q:openEditor.q||1, title:"", notes:"", date:"", time:"", dur:30, done:false, created:Date.now()};
+  openEditor.q = null;
+  const sh = $("#sheet");
+  sh.innerHTML = `<h2>${isNew?"New task":"Edit task"}</h2>
+    <div class="field"><label>Task</label><input id="fTitle" value="${esc(t.title)}" placeholder="What needs doing?" autocomplete="off"></div>
+    <div class="field"><label>Quadrant</label><div class="qpick">${[1,2,3,4].map(n=>`<button type="button" data-q="${n}" class="${t.q===n?"on":""}" style="--qc:${Q[n].c};--qs:${Q[n].s}">Q${n} · ${Q[n].name}<small>${Q[n].sub}</small></button>`).join("")}</div></div>
+    <div class="field"><label>Matrix</label><select id="fBoard">${S.boards.map(b=>`<option value="${b.id}" ${b.id===t.boardId?"selected":""}>${esc(b.name)}</option>`).join("")}</select></div>
+    <div class="grid3">
+      <div class="field"><label>Date</label><input id="fDate" type="date" value="${t.date}"></div>
+      <div class="field"><label>Time</label><input id="fTime" type="time" value="${t.time}"></div>
+      <div class="field"><label>Minutes</label><input id="fDur" type="number" min="5" step="5" value="${t.dur||30}"></div>
+    </div>
+    <div class="field"><label>Notes</label><textarea id="fNotes" placeholder="Details, links…">${esc(t.notes)}</textarea></div>
+    <div class="btns">
+      <button class="btn gcal" id="fGcal">📆 Google Calendar</button>
+      <button class="btn" id="fIcs" title="Apple / Outlook">⬇ .ics</button>
+      ${isNew?"":`<button class="btn danger" id="fDel">Delete</button>`}
+      <button class="btn primary" id="fSave">${isNew?"Add task":"Save"}</button>
+    </div>`;
+  sh.querySelectorAll(".qpick button").forEach(b=>b.onclick=()=>{ t.q=+b.dataset.q; sh.querySelectorAll(".qpick button").forEach(x=>x.classList.toggle("on",x===b)); });
+  const collect = () => { t.title=$("#fTitle").value.trim(); t.boardId=$("#fBoard").value; t.date=$("#fDate").value; t.time=$("#fTime").value; t.dur=+$("#fDur").value||30; t.notes=$("#fNotes").value.trim(); return t; };
+  const commit = () => {
+    collect(); if (!t.title){ $("#fTitle").focus(); toast("Give the task a name"); return false; }
+    const i = S.tasks.findIndex(x=>x.id===t.id); i>=0 ? S.tasks[i]=t : S.tasks.push(t);
+    if (S.view==="matrix") S.active = t.boardId;
+    return true;
+  };
+  $("#fSave").onclick = () => { if (commit()){ closeSheet(); render(); toast(isNew?"Task added":"Saved"); } };
+  $("#fGcal").onclick = () => { if (commit()){ render(); openGcal(t); } };
+  $("#fIcs").onclick = () => { if (commit()){ render(); downloadICS([t]); } };
+  if (!isNew) $("#fDel").onclick = () => removeTask(t.id, true);
+  $("#fTitle").onkeydown = e => { if (e.key==="Enter") $("#fSave").click(); };
+  openSheet(); if (isNew) setTimeout(()=>$("#fTitle").focus(), 50);
+}
+function removeTask(id, fromSheet){
+  const t = task(id); if (!t) return;
+  const idx = S.tasks.indexOf(t); S.tasks.splice(idx,1);
+  if (fromSheet) closeSheet(); render();
+  showUndo(`Deleted "${t.title.slice(0,24)}"`, ()=>{ S.tasks.splice(idx,0,t); render(); });
+}
+function showUndo(msg, undo){
+  const tt=$("#toast"); tt.innerHTML = esc(msg)+` · <u style="pointer-events:auto;cursor:pointer" id="undo">Undo</u>`; tt.style.pointerEvents="auto"; tt.classList.add("show");
+  $("#undo").onclick = ()=>{ undo(); tt.classList.remove("show"); };
+  clearTimeout(toast._t); toast._t=setTimeout(()=>{tt.classList.remove("show"); tt.style.pointerEvents="none";},4000);
+}
+function openSheet(){ $("#scrim").classList.add("open"); }
+function closeSheet(){ $("#scrim").classList.remove("open"); }
+$("#scrim").addEventListener("mousedown", e=>{ if (e.target.id==="scrim") closeSheet(); });
+document.addEventListener("keydown", e=>{ if (e.key==="Escape"){ closeSheet(); closeMenu(); } });
+
+/* ---------- Menus ---------- */
+function openMenu(anchor, items){
+  const m = $("#menu");
+  m.innerHTML = items.map((it,i)=> it==="-" ? `<hr style="border:0;border-top:1px solid var(--line);margin:4px 0">` : `<button data-i="${i}" ${it.color?`style="color:${it.color}"`:""}>${it.label}</button>`).join("");
+  m.classList.add("open");
+  const r = anchor.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(innerWidth-mw-8, r.right-mw))+"px";
+  m.style.top = (r.bottom+mh+8 > innerHeight ? Math.max(8, r.top-mh-4) : r.bottom+4)+"px";
+  m.querySelectorAll("button").forEach(b=>b.onclick=()=>{ closeMenu(); items[+b.dataset.i].fn(); });
+}
+function closeMenu(){ $("#menu").classList.remove("open"); }
+document.addEventListener("click", e=>{ if (!e.target.closest("#menu") && !e.target.closest("[data-act=menu]") && !e.target.closest("#moreBtn")) closeMenu(); });
+
+function taskMenu(anchor, t){
+  const moves = [1,2,3,4].filter(n=>n!==t.q).map(n=>({label:`→ Q${n} · ${Q[n].name}`, color:Q[n].c, fn:()=>{t.q=n; render(); toast(`Moved to ${Q[n].name}`);} }));
+  const others = S.boards.filter(b=>b.id!==t.boardId).map(b=>({label:`Move to “${esc(b.name)}”`, fn:()=>{t.boardId=b.id; render(); toast(`Moved to ${b.name}`);} }));
+  openMenu(anchor, [
+    {label:"✏️ Edit", fn:()=>openEditor(t)},
+    {label:"📆 Add to Google Calendar", fn:()=>openGcal(t)},
+    {label:"⬇ Download .ics", fn:()=>downloadICS([t])},
+    "-", ...moves, ...(others.length?["-",...others]:[]),
+    "-", {label:"🗑 Delete", color:"var(--q1)", fn:()=>removeTask(t.id)},
+  ]);
+}
+function boardMenu(anchor, b){
+  openMenu(anchor, [
+    {label:"Rename", fn:()=>{ const n=prompt("Matrix name", b.name); if (n&&n.trim()){ b.name=n.trim(); render(); } }},
+    {label:"Duplicate (open tasks)", fn:()=>{ const nb={id:uid(),name:b.name+" copy"}; S.boards.push(nb); S.tasks.filter(t=>t.boardId===b.id&&!t.done).forEach(t=>S.tasks.push({...t,id:uid(),boardId:nb.id})); S.active=nb.id; render(); }},
+    {label:"Clear completed", fn:()=>{ S.tasks=S.tasks.filter(t=>!(t.boardId===b.id&&t.done)); render(); toast("Cleared"); }},
+    {label:"Delete matrix", color:"var(--q1)", fn:()=>{
+      if (S.boards.length===1) return toast("Keep at least one matrix");
+      if (!confirm(`Delete “${b.name}” and its ${S.tasks.filter(t=>t.boardId===b.id).length} tasks?`)) return;
+      S.boards=S.boards.filter(x=>x!==b); S.tasks=S.tasks.filter(t=>t.boardId!==b.id); render(); }},
+  ]);
+}
+
+/* ---------- Events ---------- */
+$("#vMatrix").onclick = () => { S.view="matrix"; render(); };
+$("#vList").onclick = () => { S.view="list"; render(); };
+$("#fab").onclick = () => openEditor();
+$("#moreBtn").onclick = e => openMenu(e.currentTarget, [
+  {label:"⬇ Export backup (.json)", fn:()=>{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:"application/json"})); a.download="quadrant-backup-"+today()+".json"; a.click(); }},
+  {label:"⬆ Import backup", fn:()=>$("#importFile").click()},
+  {label:"📆 Export all open tasks (.ics)", fn:()=>{ const l=S.tasks.filter(t=>!t.done); l.length?downloadICS(l):toast("No open tasks"); }},
+  "-",
+  {label:"Reset to sample data", color:"var(--q1)", fn:()=>{ if (confirm("Erase all tasks and start over?")){ S=defaultState(); render(); } }},
+]);
+$("#importFile").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const d = JSON.parse(await f.text()); if (!Array.isArray(d.boards)||!Array.isArray(d.tasks)) throw 0; S = {...defaultState(), ...d}; render(); toast("Imported"); }
+  catch(_) { toast("That file isn't a Quadrant backup"); }
+  e.target.value = "";
+};
+
+$("#boards").addEventListener("click", e=>{
+  if (e.target.closest("#addBoard")){ const n = prompt("Name your new matrix (e.g. Side project, Home, Team)"); if (n&&n.trim()){ const b={id:uid(),name:n.trim()}; S.boards.push(b); S.active=b.id; if (S.view==="list") S.listBoard=b.id; render(); } return; }
+  const btn = e.target.closest("[data-board]"); if (!btn) return;
+  const id = btn.dataset.board;
+  if (S.view==="list"){ S.listBoard=id; render(); return; }
+  if (S.active===id) boardMenu(btn, board(id)); else { S.active=id; render(); }
+});
+$("#boards").addEventListener("contextmenu", e=>{ const btn=e.target.closest("[data-board]"); if (btn && btn.dataset.board!=="all"){ e.preventDefault(); boardMenu(btn, board(btn.dataset.board)); } });
+
+$("#main").addEventListener("click", e=>{
+  const jump = e.target.closest("[data-jump]");
+  if (jump){ const g=document.getElementById("g"+jump.dataset.jump); if (g) g.scrollIntoView({behavior:"smooth"}); else toast("No tasks in that quadrant"); return; }
+  if (e.target.id==="exportIcs"){ const ids=[...document.querySelectorAll(".row[data-id]")].map(r=>r.dataset.id); ids.length?downloadICS(ids.map(task)):toast("No tasks to export"); return; }
+  const el = e.target.closest("[data-id]"); if (!el) return;
+  const t = task(el.dataset.id);
+  const mv = e.target.closest("[data-move]");
+  if (mv){ t.q=+mv.dataset.move; render(); return; }
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (act==="toggle"){ t.done=!t.done; render(); if (t.done) toast("Nice — done ✓"); }
+  else if (act==="edit") openEditor(t);
+  else if (act==="gcal") openGcal(t);
+  else if (act==="menu") taskMenu(e.target.closest("[data-act]"), t);
+});
+$("#main").addEventListener("submit", e=>{
+  e.preventDefault();
+  const f = e.target.closest(".qadd"); const inp = f.querySelector("input"); const title = inp.value.trim(); if (!title) return;
+  S.tasks.push({id:uid(), boardId:S.active, q:+f.dataset.q, title, notes:"", date:"", time:"", dur:30, done:false, created:Date.now()});
+  render(); const again = document.querySelector(`.qadd[data-q="${f.dataset.q}"] input`); again && again.focus();
+});
+$("#main").addEventListener("input", e=>{
+  if (e.target.id==="search"){ S.search=e.target.value; const pos=e.target.selectionStart; renderList(); const s=$("#search"); s.focus(); s.setSelectionRange(pos,pos); }
+});
+$("#main").addEventListener("change", e=>{
+  if (e.target.id==="status"){ S.listStatus=e.target.value; render(); }
+  if (e.target.id==="sort"){ S.listSort=e.target.value; render(); }
+});
+$("#main").addEventListener("dblclick", e=>{ const q=e.target.closest(".quad"); if (q && !e.target.closest(".card") && !e.target.closest(".qadd")){ openEditor.q=+q.dataset.q; openEditor(); } });
+
+/* Drag & drop (desktop + touch-capable browsers that support HTML5 DnD) */
+let dragId = null;
+$("#main").addEventListener("dragstart", e=>{ const c=e.target.closest(".card"); if (!c) return; dragId=c.dataset.id; c.classList.add("dragging"); e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain", dragId); });
+$("#main").addEventListener("dragend", e=>{ e.target.closest?.(".card")?.classList.remove("dragging"); document.querySelectorAll(".quad.over").forEach(q=>q.classList.remove("over")); });
+$("#main").addEventListener("dragover", e=>{ const q=e.target.closest(".quad"); if (!q||!dragId) return; e.preventDefault(); document.querySelectorAll(".quad.over").forEach(x=>x!==q&&x.classList.remove("over")); q.classList.add("over"); });
+$("#main").addEventListener("drop", e=>{ const q=e.target.closest(".quad"); if (!q||!dragId) return; e.preventDefault(); const t=task(dragId); const n=+q.dataset.q; if (t && t.q!==n){ t.q=n; toast(`Moved to ${Q[n].name}`); } dragId=null; render(); });
+
+/* Touch: long-press a card to open the move menu */
+let lp;
+$("#main").addEventListener("touchstart", e=>{ const c=e.target.closest(".card"); if (!c||e.target.closest("button")) return; lp=setTimeout(()=>{ navigator.vibrate?.(15); taskMenu(c, task(c.dataset.id)); }, 480); }, {passive:true});
+["touchend","touchmove","touchcancel"].forEach(ev=>$("#main").addEventListener(ev, ()=>clearTimeout(lp), {passive:true}));
+
+render();
+if ("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
