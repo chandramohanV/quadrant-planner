@@ -284,7 +284,7 @@ function cardHTML(t){
     <button class="check ${t.done?"on":""}" data-act="toggle" aria-label="Done"></button>
     <div class="cbody" data-act="edit"><div class="ct">${esc(t.title)}</div><div class="cmeta">${metaTags(t,false)}</div></div>
     <div class="cact">
-      <button class="mini hide-m" data-act="gcal" title="Add to Google Calendar">📆</button>
+      <a class="mini hide-m" href="${esc(gcalUrl(t))}" target="_blank" rel="noopener" title="Add to Google Calendar" style="text-decoration:none">📆</a>
       <button class="mini" data-act="menu" title="More">⋮</button>
     </div></div>`;
 }
@@ -309,7 +309,7 @@ function renderList(){
       <div class="rowside"><div class="cmeta">${metaTags(t,showBoard)}</div>
         <div style="display:flex;gap:8px;align-items:center">
           <div class="dots">${[1,2,3,4].map(n=>`<button class="dot ${t.q===n?"on":""}" style="background:${Q[n].c}" data-move="${n}" title="Move to Q${n} · ${Q[n].name}">${n}</button>`).join("")}</div>
-          <button class="mini" data-act="gcal" title="Add to Google Calendar">📆</button>
+          <a class="mini" href="${esc(gcalUrl(t))}" target="_blank" rel="noopener" title="Add to Google Calendar" style="text-decoration:none">📆</a>
         </div></div></div>`;
   if (!tasks.length) h += `<div class="rows"><div class="empty">No tasks match.</div></div>`;
   else if (S.listSort==="flat") h += `<div class="rows">${sortTasks(tasks).map(row).join("")}</div>`;
@@ -347,7 +347,7 @@ function openEditor(t){
     </div>
     <div class="field"><label>Notes</label><textarea id="fNotes" placeholder="Details, links…">${esc(t.notes)}</textarea></div>
     <div class="btns">
-      <button class="btn gcal" id="fGcal">📆 Google Calendar</button>
+      <a class="btn gcal" id="fGcal" href="#" target="_blank" rel="noopener" style="text-decoration:none">📆 Google Calendar</a>
       <button class="btn" id="fIcs" title="Apple / Outlook">⬇ .ics</button>
       ${isNew?"":`<button class="btn danger" id="fDel">Delete</button>`}
       <button class="btn primary" id="fSave">${isNew?"Add task":"Save"}</button>
@@ -361,7 +361,7 @@ function openEditor(t){
     return true;
   };
   $("#fSave").onclick = () => { if (commit()){ closeSheet(); render(); toast(isNew?"Task added":"Saved"); } };
-  $("#fGcal").onclick = () => { if (commit()){ render(); openGcal(t); } };
+  $("#fGcal").onclick = e => { if (!commit()){ e.preventDefault(); return; } e.currentTarget.href = gcalUrl(t); render(); toast("Opening Google Calendar…"); };
   $("#fIcs").onclick = () => { if (commit()){ render(); downloadICS([t]); } };
   if (!isNew) $("#fDel").onclick = () => removeTask(t.id, true);
   $("#fTitle").onkeydown = e => { if (e.key==="Enter") $("#fSave").click(); };
@@ -378,6 +378,24 @@ function showUndo(msg, undo){
   $("#undo").onclick = ()=>{ undo(); tt.classList.remove("show"); };
   clearTimeout(toast._t); toast._t=setTimeout(()=>{tt.classList.remove("show"); tt.style.pointerEvents="none";},4000);
 }
+function askText(title, value, label){
+  return new Promise(res=>{
+    $("#sheet").innerHTML = `<h2>${esc(title)}</h2><div class="field"><label>${esc(label||"Name")}</label><input id="aIn" value="${esc(value||"")}" autocomplete="off"></div><div class="btns"><button class="btn" id="aNo">Cancel</button><button class="btn primary" id="aOk">OK</button></div>`;
+    const done = v => { closeSheet(); res(v); };
+    $("#aOk").onclick = () => done($("#aIn").value.trim() || null);
+    $("#aNo").onclick = () => done(null);
+    $("#aIn").onkeydown = e => { if (e.key==="Enter") $("#aOk").click(); };
+    openSheet(); setTimeout(()=>{ const i=$("#aIn"); i.focus(); i.select(); }, 50);
+  });
+}
+function askConfirm(title, msg, okLabel){
+  return new Promise(res=>{
+    $("#sheet").innerHTML = `<h2>${esc(title)}</h2><p style="color:var(--muted);margin:0">${esc(msg)}</p><div class="btns"><button class="btn" id="aNo">Cancel</button><button class="btn primary" id="aOk" style="background:var(--q1);border-color:var(--q1)">${esc(okLabel||"Delete")}</button></div>`;
+    $("#aOk").onclick = () => { closeSheet(); res(true); };
+    $("#aNo").onclick = () => { closeSheet(); res(false); };
+    openSheet();
+  });
+}
 function openSheet(){ $("#scrim").classList.add("open"); }
 function closeSheet(){ $("#scrim").classList.remove("open"); }
 $("#scrim").addEventListener("mousedown", e=>{ if (e.target.id==="scrim") closeSheet(); });
@@ -386,22 +404,22 @@ document.addEventListener("keydown", e=>{ if (e.key==="Escape"){ closeSheet(); c
 /* ---------- Menus ---------- */
 function openMenu(anchor, items){
   const m = $("#menu");
-  m.innerHTML = items.map((it,i)=> it==="-" ? `<hr style="border:0;border-top:1px solid var(--line);margin:4px 0">` : `<button data-i="${i}" ${it.color?`style="color:${it.color}"`:""}>${it.label}</button>`).join("");
+  m.innerHTML = items.map((it,i)=> it==="-" ? `<hr style="border:0;border-top:1px solid var(--line);margin:4px 0">` : it.href ? `<a data-i="${i}" href="${esc(it.href)}" target="_blank" rel="noopener" style="display:block;padding:9px 12px;border-radius:8px;font-size:14px;color:inherit;text-decoration:none">${it.label}</a>` : `<button data-i="${i}" ${it.color?`style="color:${it.color}"`:""}>${it.label}</button>`).join("");
   m.classList.add("open");
   const r = anchor.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
   m.style.left = Math.max(8, Math.min(innerWidth-mw-8, r.right-mw))+"px";
   m.style.top = (r.bottom+mh+8 > innerHeight ? Math.max(8, r.top-mh-4) : r.bottom+4)+"px";
-  m.querySelectorAll("button").forEach(b=>b.onclick=()=>{ closeMenu(); items[+b.dataset.i].fn(); });
+  m.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ closeMenu(); items[+b.dataset.i].fn?.(); });
 }
 function closeMenu(){ $("#menu").classList.remove("open"); }
-document.addEventListener("click", e=>{ if (!e.target.closest("#menu") && !e.target.closest("[data-act=menu]") && !e.target.closest("#moreBtn")) closeMenu(); });
+document.addEventListener("click", e=>{ if (!e.target.closest("#menu") && !e.target.closest("[data-act=menu]") && !e.target.closest("#moreBtn") && !e.target.closest("[data-board]")) closeMenu(); });
 
 function taskMenu(anchor, t){
   const moves = [1,2,3,4].filter(n=>n!==t.q).map(n=>({label:`→ Q${n} · ${Q[n].name}`, color:Q[n].c, fn:()=>{t.q=n; render(); toast(`Moved to ${Q[n].name}`);} }));
   const others = S.boards.filter(b=>b.id!==t.boardId).map(b=>({label:`Move to “${esc(b.name)}”`, fn:()=>{t.boardId=b.id; render(); toast(`Moved to ${b.name}`);} }));
   openMenu(anchor, [
     {label:"✏️ Edit", fn:()=>openEditor(t)},
-    {label:"📆 Add to Google Calendar", fn:()=>openGcal(t)},
+    {label:"📆 Add to Google Calendar", href:gcalUrl(t)},
     {label:"⬇ Download .ics", fn:()=>downloadICS([t])},
     "-", ...moves, ...(others.length?["-",...others]:[]),
     "-", {label:"🗑 Delete", color:"var(--q1)", fn:()=>removeTask(t.id)},
@@ -409,12 +427,12 @@ function taskMenu(anchor, t){
 }
 function boardMenu(anchor, b){
   openMenu(anchor, [
-    {label:"Rename", fn:()=>{ const n=prompt("Matrix name", b.name); if (n&&n.trim()){ b.name=n.trim(); render(); } }},
+    {label:"Rename", fn:async()=>{ const n=await askText("Rename matrix", b.name); if (n){ b.name=n; render(); } }},
     {label:"Duplicate (open tasks)", fn:()=>{ const nb={id:uid(),name:b.name+" copy"}; S.boards.push(nb); S.tasks.filter(t=>t.boardId===b.id&&!t.done).forEach(t=>S.tasks.push({...t,id:uid(),boardId:nb.id})); S.active=nb.id; render(); }},
     {label:"Clear completed", fn:()=>{ S.tasks=S.tasks.filter(t=>!(t.boardId===b.id&&t.done)); render(); toast("Cleared"); }},
-    {label:"Delete matrix", color:"var(--q1)", fn:()=>{
+    {label:"Delete matrix", color:"var(--q1)", fn:async()=>{
       if (S.boards.length===1) return toast("Keep at least one matrix");
-      if (!confirm(`Delete “${b.name}” and its ${S.tasks.filter(t=>t.boardId===b.id).length} tasks?`)) return;
+      if (!await askConfirm("Delete matrix?", `“${b.name}” and its ${S.tasks.filter(t=>t.boardId===b.id).length} tasks will be removed.`)) return;
       S.boards=S.boards.filter(x=>x!==b); S.tasks=S.tasks.filter(t=>t.boardId!==b.id); render(); }},
   ]);
 }
@@ -428,7 +446,7 @@ $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
   {label:"⬆ Import backup", fn:()=>$("#importFile").click()},
   {label:"📆 Export all open tasks (.ics)", fn:()=>{ const l=S.tasks.filter(t=>!t.done); l.length?downloadICS(l):toast("No open tasks"); }},
   "-",
-  {label:"Reset to sample data", color:"var(--q1)", fn:()=>{ if (confirm("Erase all tasks and start over?")){ S=defaultState(); render(); } }},
+  {label:"Reset to sample data", color:"var(--q1)", fn:async()=>{ if (await askConfirm("Reset everything?", "All matrices and tasks on this device will be erased.", "Reset")){ S=defaultState(); render(); } }},
 ]);
 $("#importFile").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -438,7 +456,7 @@ $("#importFile").onchange = async e => {
 };
 
 $("#boards").addEventListener("click", e=>{
-  if (e.target.closest("#addBoard")){ const n = prompt("Name your new matrix (e.g. Side project, Home, Team)"); if (n&&n.trim()){ const b={id:uid(),name:n.trim()}; S.boards.push(b); S.active=b.id; if (S.view==="list") S.listBoard=b.id; render(); } return; }
+  if (e.target.closest("#addBoard")){ askText("New matrix", "", "Name (e.g. Side project, Home, Team)").then(n=>{ if (!n) return; const b={id:uid(),name:n}; S.boards.push(b); S.active=b.id; if (S.view==="list") S.listBoard=b.id; render(); }); return; }
   const btn = e.target.closest("[data-board]"); if (!btn) return;
   const id = btn.dataset.board;
   if (S.view==="list"){ S.listBoard=id; render(); return; }

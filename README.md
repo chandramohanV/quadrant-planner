@@ -7,6 +7,7 @@ A fast, installable Eisenhower-matrix planner that works on desktop and mobile. 
 - **Multiple matrices** (Personal, Work, Side project…). You can create, rename, duplicate and delete them.
 - **All tasks view**: every task in one list, grouped by quadrant or flat, with filters for matrix and status, search, and per-row quadrant switching.
 - **Google Calendar**: one tap opens a prefilled Google Calendar event (timed, or all-day if no time is set). `.ics` export works with Apple Calendar and Outlook.
+- Tap the active matrix chip (or right-click it) to rename, duplicate, clear completed tasks or delete it.
 - Due dates, overdue highlighting, notes, undo delete, JSON backup/import.
 - Installable PWA that works offline, with dark mode.
 
