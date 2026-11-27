@@ -1,0 +1,129 @@
+// Talks to the Quadrant API: password on this device, loading state, and debounced saving with retry.
+const QuadrantSync = (() => {
+  const API_STATE = "/api/state";
+  const PASSWORD_KEY = "quadrant-password";
+  const SAVE_DELAY_MS = 600;
+  const RETRY_DELAY_MS = 5000;
+  const DEFAULT_MINUTES = 30;
+
+  class Unauthorized extends Error {}
+
+  const isObject = value => typeof value === "object" && value !== null;
+  const text = value => (typeof value === "string" ? value : "");
+  const quadrant = value => ([1, 2, 3, 4].includes(value) ? value : 1);
+  const wholeNumber = (value, fallback) => (Number.isFinite(value) ? Math.round(value) : fallback);
+
+  function uniqueById(items) {
+    const seen = new Set();
+    return items.filter(item => isObject(item) && typeof item.id === "string" && item.id
+      && !seen.has(item.id) && seen.add(item.id));
+  }
+
+  // Shapes backups and older saved data into exactly what the API accepts, or null if it isn't Quadrant data.
+  function normalizeData(input) {
+    if (!isObject(input) || !Array.isArray(input.boards) || !Array.isArray(input.tasks)) return null;
+    const boards = uniqueById(input.boards).map(b => ({ id: b.id, name: text(b.name) || "Untitled" }));
+    const boardIds = new Set(boards.map(b => b.id));
+    const tasks = uniqueById(input.tasks).filter(t => boardIds.has(t.boardId)).map(t => ({
+      id: t.id, boardId: t.boardId, q: quadrant(t.q), title: text(t.title), notes: text(t.notes), date: text(t.date),
+      time: text(t.time), dur: wholeNumber(t.dur, DEFAULT_MINUTES), done: t.done === true,
+      created: wholeNumber(t.created, Date.now()),
+    }));
+    return { boards, tasks };
+  }
+
+  function createSync({ fetchFn, storage, onStatus, onUnauthorized }) {
+    let baseline = null;   // JSON the server is known to hold
+    let pending = null;    // JSON waiting to be sent
+    let timer = null;
+    let inFlight = false;
+    let lastStatus = null;
+
+    function report(status) {
+      if (status === lastStatus) return;
+      lastStatus = status;
+      onStatus(status);
+    }
+
+    const password = () => storage.getItem(PASSWORD_KEY) || "";
+    const authHeaders = () => ({ Authorization: `Bearer ${password()}` });
+
+    function wait(ms) {
+      clearTimeout(timer);
+      timer = setTimeout(push, ms);
+    }
+
+    async function fetchState() {
+      const res = await fetchFn(API_STATE, { headers: authHeaders(), cache: "no-store" });
+      if (res.status === 401) throw new Unauthorized("Wrong password");
+      if (!res.ok) throw new Error(`Server answered ${res.status}`);
+      return res.json();
+    }
+
+    async function push() {
+      if (inFlight || pending === null) return;
+      const body = pending;
+      inFlight = true;
+      let res = null;
+      try {
+        res = await fetchFn(API_STATE, { method: "PUT", headers: { ...authHeaders(), "Content-Type": "application/json" }, body });
+      } catch {
+        res = null; // network failure: handled as retryable below
+      } finally {
+        inFlight = false;
+      }
+      settle(body, res);
+    }
+
+    function settle(body, res) {
+      if (res === null || res.status >= 500) {
+        report("error");
+        wait(RETRY_DELAY_MS);
+        return;
+      }
+      if (res.status === 401) {
+        pending = null;
+        onUnauthorized();
+        return;
+      }
+      if (!res.ok) {
+        pending = null;
+        report("rejected");
+        return;
+      }
+      baseline = body;
+      if (pending === body) {
+        pending = null;
+        report("saved");
+      } else {
+        wait(SAVE_DELAY_MS);
+      }
+    }
+
+    function schedulePush(data) {
+      const body = JSON.stringify(data);
+      if (body === (pending ?? baseline)) return;
+      if (body === baseline) {  // an edit was undone before it was sent
+        pending = null;
+        clearTimeout(timer);
+        report("saved");
+        return;
+      }
+      pending = body;
+      report("saving");
+      wait(SAVE_DELAY_MS);
+    }
+
+    return {
+      password,
+      setPassword: value => storage.setItem(PASSWORD_KEY, value),
+      clearPassword: () => storage.removeItem(PASSWORD_KEY),
+      fetchState,
+      schedulePush,
+      setBaseline: data => { baseline = JSON.stringify(data); pending = null; clearTimeout(timer); },
+      isDirty: () => pending !== null || inFlight,
+    };
+  }
+
+  return { createSync, normalizeData, Unauthorized };
+})();

@@ -124,6 +124,14 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
 .menu button:hover{background:var(--chip)}
 .toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:.2s;z-index:60;pointer-events:none}
 .toast.show{opacity:1;transform:translateX(-50%)}
+.sync{font-size:12.5px;color:var(--muted)}
+.sync.bad{color:var(--q1);font-weight:650}
+.login{position:fixed;inset:0;z-index:70;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:16px}
+.login[hidden]{display:none}
+.login .sheet{max-width:380px}
+.login .brand{margin:0 0 14px}
+.login p{color:var(--muted);margin:0 0 14px;font-size:14.5px}
+.login .btn.primary{margin-left:0;width:100%;justify-content:center}
 /* Mobile */
 @media (max-width:760px){
   .app{padding-left:12px;padding-right:12px}
@@ -151,6 +159,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
       <button id="vMatrix" class="on">Matrix</button>
       <button id="vList">All tasks</button>
     </div>
+    <span class="sync" id="syncStatus" aria-live="polite"></span>
     <button class="iconbtn" id="moreBtn" aria-label="More">⋯</button>
   </header>
   <nav class="boards" id="boards"></nav>
@@ -162,6 +171,15 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
 <div class="menu" id="menu"></div>
 <div class="toast" id="toast"></div>
 <input type="file" id="importFile" accept="application/json" hidden>
+<div class="login" id="login" hidden>
+  <form class="sheet" id="loginForm">
+    <div class="brand"><div class="logo"><i></i><i></i><i></i><i></i></div>Quadrant</div>
+    <p id="loginMsg"></p>
+    <div class="field"><label for="loginPw">Password</label><input id="loginPw" type="password" autocomplete="current-password" required></div>
+    <button class="btn primary" id="loginBtn">Open</button>
+  </form>
+</div>
+<script src="sync.js"></script>
 
 <script>
 const Q = {
@@ -170,7 +188,9 @@ const Q = {
   3:{name:"Delegate",  sub:"Urgent, not important",       c:"var(--q3)", s:"var(--q3s)"},
   4:{name:"Eliminate", sub:"Neither urgent nor important",c:"var(--q4)", s:"var(--q4s)"},
 };
-const KEY = "quadrant-planner-v1";
+const LEGACY_KEY = "quadrant-planner-v1";  // where tasks lived before they moved to the server
+const PREFS_KEY = "quadrant-prefs";
+const DEFAULT_PREFS = {active:null, view:"matrix", listBoard:"all", listStatus:"open", listSort:"due"};
 const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -186,12 +206,81 @@ function defaultState(){
     ]};
 }
 function today(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
-let S;
-try { S = JSON.parse(localStorage.getItem(KEY)) } catch(e) {}
-if (!S || !Array.isArray(S.boards) || !S.boards.length) S = defaultState();
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)) } catch(e) {} };
+function readJson(key){ try { return JSON.parse(localStorage.getItem(key)) } catch(e) { return null } }
+
+/* Matrices and tasks live on the server; only view preferences stay on this device. */
+let S = {...DEFAULT_PREFS, ...readJson(PREFS_KEY), boards:[], tasks:[]};
+const data = () => ({boards:S.boards, tasks:S.tasks});
+const prefs = () => Object.fromEntries(Object.keys(DEFAULT_PREFS).map(k => [k, S[k]]));
+const SYNC_LABELS = {saving:"Saving…", saved:"Saved", error:"Not saved — retrying", rejected:"Not saved — the server refused the data"};
+const sync = QuadrantSync.createSync({
+  fetchFn: (url, init) => fetch(url, init),
+  storage: localStorage,
+  onStatus: showSyncStatus,
+  onUnauthorized: () => { sync.clearPassword(); showLogin("Your password has changed. Enter the new one."); },
+});
+const save = () => {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs())) } catch(e) {}
+  sync.schedulePush(data());
+};
 const board = id => S.boards.find(b => b.id === id);
 const task = id => S.tasks.find(t => t.id === id);
+
+function showSyncStatus(status){
+  const el = $("#syncStatus");
+  el.textContent = SYNC_LABELS[status];
+  el.classList.toggle("bad", status==="error" || status==="rejected");
+  if (status==="saved") localStorage.removeItem(LEGACY_KEY);  // the server now holds everything
+}
+
+/* ---------- Server: password, loading, first-time upload ---------- */
+function showLogin(msg){
+  $("#loginMsg").textContent = msg;
+  $("#loginPw").value = sync.password();
+  $("#loginBtn").disabled = false;
+  $("#login").hidden = false;
+  $("#loginPw").focus();
+}
+function applyRemote(remote){
+  sync.setBaseline(remote);
+  S.boards = remote.boards; S.tasks = remote.tasks;
+}
+// An empty server gets this browser's old tasks if it has any, otherwise the sample matrices.
+function seedServer(){
+  const legacy = QuadrantSync.normalizeData(readJson(LEGACY_KEY));
+  const seed = legacy && legacy.boards.length ? legacy : defaultState();
+  sync.setBaseline({boards:[], tasks:[]});
+  S.boards = seed.boards; S.tasks = seed.tasks;
+}
+async function loadFromServer(){
+  try {
+    const remote = await sync.fetchState();
+    remote.boards.length ? applyRemote(remote) : seedServer();
+    $("#login").hidden = true;
+    render();
+  } catch(err) {
+    if (err instanceof QuadrantSync.Unauthorized){ sync.clearPassword(); showLogin("That password didn't work. Try again."); }
+    else showLogin("Can't reach the server. Check your connection, then press Open.");
+  }
+}
+// Pick up changes made on other devices, unless this one still has unsaved edits.
+async function refreshFromServer(){
+  if (document.hidden || !$("#login").hidden || !S.boards.length || sync.isDirty()) return;
+  try {
+    const remote = await sync.fetchState();
+    if (sync.isDirty() || !remote.boards.length) return;
+    applyRemote(remote); render();
+  } catch(err) {
+    if (err instanceof QuadrantSync.Unauthorized){ sync.clearPassword(); showLogin("Your password has changed. Enter the new one."); }
+  }
+}
+$("#loginForm").addEventListener("submit", e => {
+  e.preventDefault();
+  sync.setPassword($("#loginPw").value);
+  $("#loginBtn").disabled = true;
+  loadFromServer();
+});
+document.addEventListener("visibilitychange", refreshFromServer);
 
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),1800); }
 
@@ -353,7 +442,7 @@ function openEditor(t){
       <button class="btn primary" id="fSave">${isNew?"Add task":"Save"}</button>
     </div>`;
   sh.querySelectorAll(".qpick button").forEach(b=>b.onclick=()=>{ t.q=+b.dataset.q; sh.querySelectorAll(".qpick button").forEach(x=>x.classList.toggle("on",x===b)); });
-  const collect = () => { t.title=$("#fTitle").value.trim(); t.boardId=$("#fBoard").value; t.date=$("#fDate").value; t.time=$("#fTime").value; t.dur=+$("#fDur").value||30; t.notes=$("#fNotes").value.trim(); return t; };
+  const collect = () => { t.title=$("#fTitle").value.trim(); t.boardId=$("#fBoard").value; t.date=$("#fDate").value; t.time=$("#fTime").value; t.dur=Math.round(+$("#fDur").value)||30; t.notes=$("#fNotes").value.trim(); return t; };
   const commit = () => {
     collect(); if (!t.title){ $("#fTitle").focus(); toast("Give the task a name"); return false; }
     const i = S.tasks.findIndex(x=>x.id===t.id); i>=0 ? S.tasks[i]=t : S.tasks.push(t);
@@ -446,11 +535,11 @@ $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
   {label:"⬆ Import backup", fn:()=>$("#importFile").click()},
   {label:"📆 Export all open tasks (.ics)", fn:()=>{ const l=S.tasks.filter(t=>!t.done); l.length?downloadICS(l):toast("No open tasks"); }},
   "-",
-  {label:"Reset to sample data", color:"var(--q1)", fn:async()=>{ if (await askConfirm("Reset everything?", "All matrices and tasks on this device will be erased.", "Reset")){ S=defaultState(); render(); } }},
+  {label:"Reset to sample data", color:"var(--q1)", fn:async()=>{ if (await askConfirm("Reset everything?", "All matrices and tasks will be erased on every device.", "Reset")){ const d=defaultState(); S.boards=d.boards; S.tasks=d.tasks; S.active=d.active; render(); } }},
 ]);
 $("#importFile").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { const d = JSON.parse(await f.text()); if (!Array.isArray(d.boards)||!Array.isArray(d.tasks)) throw 0; S = {...defaultState(), ...d}; render(); toast("Imported"); }
+  try { const d = QuadrantSync.normalizeData(JSON.parse(await f.text())); if (!d || !d.boards.length) throw 0; S.boards=d.boards; S.tasks=d.tasks; render(); toast("Imported"); }
   catch(_) { toast("That file isn't a Quadrant backup"); }
   e.target.value = "";
 };
@@ -505,7 +594,7 @@ let lp;
 $("#main").addEventListener("touchstart", e=>{ const c=e.target.closest(".card"); if (!c||e.target.closest("button")) return; lp=setTimeout(()=>{ navigator.vibrate?.(15); taskMenu(c, task(c.dataset.id)); }, 480); }, {passive:true});
 ["touchend","touchmove","touchcancel"].forEach(ev=>$("#main").addEventListener(ev, ()=>clearTimeout(lp), {passive:true}));
 
-render();
+sync.password() ? loadFromServer() : showLogin("Enter your password to open your tasks.");
 if ("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>
