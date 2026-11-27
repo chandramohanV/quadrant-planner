@@ -31,6 +31,7 @@ const toolContext = (state, deps) => ({
   today: todayIn(deps.timeZone, deps.now()),
   newId: deps.newId,
   now: deps.now().getTime(),
+  timeZone: deps.timeZone,
 });
 
 async function readTool(name, args, deps) {

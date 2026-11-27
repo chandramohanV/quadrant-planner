@@ -1,6 +1,10 @@
 // MCP tools for Quadrant: their definitions, and pure functions that read or change the {boards, tasks} state.
+import { REMIND_CHANNELS, REMIND_BEFORE_MINUTES, DEFAULT_REMIND_BEFORE } from "./state.js";
 
 const QUADRANT_NAMES = { 1: "Do first", 2: "Schedule", 3: "Delegate", 4: "Eliminate" };
+// Same wording as the app's calendar export.
+const QUADRANT_SUBTITLES = { 1: "Urgent & important", 2: "Important, not urgent", 3: "Urgent, not important", 4: "Neither urgent nor important" };
+const GOOGLE_CALENDAR_URL = "https://calendar.google.com/calendar/render";
 const DEFAULT_MINUTES = 30;
 const MAX_MINUTES = 24 * 60;
 const WEEK_DAYS = 7;
@@ -48,6 +52,19 @@ function checkMinutes(value) {
   return value;
 }
 
+function checkRemindBy(value) {
+  const valid = Array.isArray(value) && value.every(c => REMIND_CHANNELS.includes(c));
+  if (!valid) fail(`remind_by must be a list of: ${REMIND_CHANNELS.join(", ")}`);
+  return REMIND_CHANNELS.filter(c => value.includes(c));
+}
+
+function checkRemindBefore(value) {
+  if (!REMIND_BEFORE_MINUTES.includes(value)) {
+    fail(`remind_before must be one of ${REMIND_BEFORE_MINUTES.slice(0, -1).join(", ")} or ${REMIND_BEFORE_MINUTES.at(-1)} minutes`);
+  }
+  return value;
+}
+
 function checkDeadline(date, time) {
   if (date !== "" && !isRealDate(date)) fail(`due_date "${date}" is not a real date in YYYY-MM-DD form`);
   if (time !== "" && !TIME_PATTERN.test(time)) fail(`due_time "${time}" must be HH:MM in 24-hour time`);
@@ -70,11 +87,35 @@ function findTask(tasks, id) {
   return tasks.find(t => t.id === id) ?? fail(`No task with id "${id}". Use list_tasks to find ids.`);
 }
 
-function taskView(task, boards) {
+// Local wall-clock stamp YYYYMMDDTHHMMSS, shifted by whole minutes (Date.UTC is only used as a calendar here).
+function localStamp(date, time, addMinutes = 0) {
+  const [year, month, day] = date.split("-").map(Number);
+  const [hours, minutes] = time.split(":").map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day, hours, minutes + addMinutes));
+  return shifted.toISOString().slice(0, 16).replace(/[-:]/g, "") + "00";
+}
+
+// Matches the app's gcalUrl(): a timed event in the owner's zone, or an all-day event when there is no time.
+export function googleCalendarLink(task, matrixName, timeZone) {
+  if (!task.date) return "";
+  const details = (task.notes ? `${task.notes}\n\n` : "")
+    + `Eisenhower: Q${task.q} · ${QUADRANT_NAMES[task.q]} (${QUADRANT_SUBTITLES[task.q]})`
+    + (matrixName ? `\nBoard: ${matrixName}` : "");
+  const dates = task.time
+    ? `${localStamp(task.date, task.time)}/${localStamp(task.date, task.time, task.dur || DEFAULT_MINUTES)}`
+    : `${task.date.replace(/-/g, "")}/${addDays(task.date, 1).replace(/-/g, "")}`;
+  const params = new URLSearchParams({ action: "TEMPLATE", text: task.title, dates, details });
+  if (task.time) params.set("ctz", timeZone);
+  return `${GOOGLE_CALENDAR_URL}?${params}`;
+}
+
+function taskView(task, boards, timeZone) {
+  const matrix = boards.find(b => b.id === task.boardId)?.name ?? "";
   return {
-    id: task.id, title: task.title, matrix: boards.find(b => b.id === task.boardId)?.name ?? "",
-    quadrant: task.q, quadrant_name: QUADRANT_NAMES[task.q], due_date: task.date, due_time: task.time,
-    duration_minutes: task.dur, notes: task.notes, done: task.done,
+    id: task.id, title: task.title, matrix, quadrant: task.q, quadrant_name: QUADRANT_NAMES[task.q],
+    due_date: task.date, due_time: task.time, duration_minutes: task.dur, notes: task.notes, done: task.done,
+    remind_by: task.remindBy ?? [], remind_before: task.remindBefore ?? DEFAULT_REMIND_BEFORE,
+    calendar_link: googleCalendarLink(task, matrix, timeZone),
   };
 }
 
@@ -98,7 +139,7 @@ function listMatrices(args, { state }) {
   return { result: { matrices } };
 }
 
-function listTasks(args, { state, today }) {
+function listTasks(args, { state, today, timeZone }) {
   const board = args.matrix === undefined ? null : resolveMatrix(state.boards, args.matrix);
   const quadrant = args.quadrant === undefined ? null : checkQuadrant(args.quadrant);
   const status = STATUS_FILTERS[args.status ?? "open"] ?? fail('status must be "open", "done" or "all"');
@@ -107,10 +148,10 @@ function listTasks(args, { state, today }) {
   const tasks = state.tasks.filter(t => (!board || t.boardId === board.id) && (!quadrant || t.q === quadrant)
     && status(t) && due(t, today)
     && (!search || `${t.title}\n${t.notes}`.toLowerCase().includes(search)));
-  return { result: { today, count: tasks.length, tasks: tasks.map(t => taskView(t, state.boards)) } };
+  return { result: { today, count: tasks.length, tasks: tasks.map(t => taskView(t, state.boards, timeZone)) } };
 }
 
-function addTask(args, { state, newId, now }) {
+function addTask(args, { state, newId, now, timeZone }) {
   const board = args.matrix === undefined ? state.boards[0] ?? fail("Create a matrix first") : resolveMatrix(state.boards, args.matrix);
   const date = args.due_date ?? "";
   const time = args.due_time ?? "";
@@ -120,12 +161,14 @@ function addTask(args, { state, newId, now }) {
     title: requireText(args.title, "title"), notes: typeof args.notes === "string" ? args.notes : "", date, time,
     dur: args.duration_minutes === undefined ? DEFAULT_MINUTES : checkMinutes(args.duration_minutes), done: false,
     created: now,
+    remindBy: args.remind_by === undefined ? [] : checkRemindBy(args.remind_by),
+    remindBefore: args.remind_before === undefined ? DEFAULT_REMIND_BEFORE : checkRemindBefore(args.remind_before),
   };
   const next = { ...state, tasks: [...state.tasks, task] };
-  return { state: next, result: taskView(task, next.boards) };
+  return { state: next, result: taskView(task, next.boards, timeZone) };
 }
 
-function updateTask(args, { state }) {
+function updateTask(args, { state, timeZone }) {
   const current = findTask(state.tasks, args.id);
   const updated = { ...current };
   if (args.title !== undefined) updated.title = requireText(args.title, "title");
@@ -135,15 +178,17 @@ function updateTask(args, { state }) {
   if (args.due_time !== undefined) updated.time = args.due_time;
   if (args.duration_minutes !== undefined) updated.dur = checkMinutes(args.duration_minutes);
   if (args.notes !== undefined) updated.notes = String(args.notes);
+  if (args.remind_by !== undefined) updated.remindBy = checkRemindBy(args.remind_by);
+  if (args.remind_before !== undefined) updated.remindBefore = checkRemindBefore(args.remind_before);
   checkDeadline(updated.date, updated.time);
   const next = replaceTask(state, updated);
-  return { state: next, result: taskView(updated, next.boards) };
+  return { state: next, result: taskView(updated, next.boards, timeZone) };
 }
 
-function completeTask(args, { state }) {
+function completeTask(args, { state, timeZone }) {
   const updated = { ...findTask(state.tasks, args.id), done: args.done ?? true };
   const next = replaceTask(state, updated);
-  return { state: next, result: taskView(updated, next.boards) };
+  return { state: next, result: taskView(updated, next.boards, timeZone) };
 }
 
 function deleteTask(args, { state }) {
@@ -168,6 +213,10 @@ const quadrantField = { type: "integer", minimum: 1, maximum: 4, description: "1
 const dueDate = { type: "string", description: "Deadline date YYYY-MM-DD in the owner's time zone" };
 const dueTime = { type: "string", description: "Deadline time HH:MM (24h); needs due_date" };
 const schema = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
+const remindBy = { type: "array", items: { type: "string", enum: REMIND_CHANNELS },
+  description: "Reminder channels before the deadline: phone (push notification) and/or email. [] turns reminders off." };
+const remindBefore = { type: "integer", enum: REMIND_BEFORE_MINUTES,
+  description: "Minutes before the deadline to remind: 0 (at the deadline), 15, 60 (default) or 1440 (1 day). Date-only deadlines count as 09:00." };
 
 const DEFINITIONS = [
   { name: "list_matrices", handler: listMatrices, description: "List matrices (task boards) with open and done counts.",
@@ -185,12 +234,14 @@ const DEFINITIONS = [
       title: { type: "string" }, matrix: { ...matrixRef, description: "Default: the first matrix" },
       quadrant: { ...quadrantField, description: "Default 1. " + quadrantField.description }, due_date: dueDate, due_time: dueTime,
       duration_minutes: { type: "integer", minimum: 1, maximum: MAX_MINUTES, description: "Default 30" }, notes: { type: "string" },
+      remind_by: remindBy, remind_before: remindBefore,
     }, ["title"]) },
   { name: "update_task", handler: updateTask, write: true,
     description: "Change a task's fields. Pass \"\" for due_date or due_time to clear it.",
     inputSchema: schema({
       id: { type: "string" }, title: { type: "string" }, matrix: matrixRef, quadrant: quadrantField, due_date: dueDate,
       due_time: dueTime, duration_minutes: { type: "integer", minimum: 1, maximum: MAX_MINUTES }, notes: { type: "string" },
+      remind_by: remindBy, remind_before: remindBefore,
     }, ["id"]) },
   { name: "complete_task", handler: completeTask, write: true, description: "Mark a task done, or open again with done=false.",
     inputSchema: schema({ id: { type: "string" }, done: { type: "boolean", description: "Default true" } }, ["id"]) },

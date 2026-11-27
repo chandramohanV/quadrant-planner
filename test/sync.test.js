@@ -9,6 +9,8 @@ const loadSync = () => vm.runInNewContext(`${source}\nQuadrantSync`, {
   setTimeout, clearTimeout, JSON, Date, Math, Number, Array, Object, Set, Error, Promise,
 });
 
+// Values created inside the vm context have that context's prototypes; compare them as plain JSON.
+const plain = value => JSON.parse(JSON.stringify(value));
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const board = { id: "b1", name: "Personal" };
 const fullTask = { id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: false,
@@ -59,8 +61,8 @@ afterEach(() => mock.timers.reset());
 test("normalizeData fills missing task fields and rounds minutes", () => {
   const { QuadrantSync } = setup();
   const result = QuadrantSync.normalizeData({ boards: [board], tasks: [{ id: "t1", boardId: "b1", title: "Old", dur: 7.6 }] });
-  assert.deepEqual({ ...result.tasks[0], created: 0 }, { id: "t1", boardId: "b1", q: 1, title: "Old", notes: "", date: "",
-    time: "", dur: 8, done: false, created: 0 });
+  assert.deepEqual(plain({ ...result.tasks[0], created: 0 }), { id: "t1", boardId: "b1", q: 1, title: "Old", notes: "", date: "",
+    time: "", dur: 8, done: false, created: 0, remindBy: [], remindBefore: 60 });
   assert.equal(Number.isInteger(result.tasks[0].created), true);
 });
 
@@ -246,4 +248,14 @@ test("password helpers read and write device storage", () => {
   assert.equal(storage.getItem("quadrant-password"), "new");
   sync.clearPassword();
   assert.equal(sync.password(), "");
+});
+
+test("normalizeData keeps valid reminder fields and defaults the rest", () => {
+  const { QuadrantSync } = setup();
+  const result = QuadrantSync.normalizeData({ boards: [board], tasks: [
+    { ...fullTask, remindBy: ["email", "phone"], remindBefore: 1440 },
+    { ...fullTask, id: "t2", remindBy: ["sms", "phone"], remindBefore: 30 },
+    { ...fullTask, id: "t3" },
+  ] });
+  assert.deepEqual(plain(result.tasks.map(t => [t.remindBy, t.remindBefore])), [[["phone", "email"], 1440], [["phone"], 60], [[], 60]]);
 });

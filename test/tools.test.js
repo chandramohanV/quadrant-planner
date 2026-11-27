@@ -17,7 +17,7 @@ const sampleState = () => ({
 });
 let counter = 0;
 const call = (name, args = {}, state = sampleState()) =>
-  runTool(name, args, { state, today: TODAY, newId: () => `new${++counter}`, now: 1000 });
+  runTool(name, args, { state, today: TODAY, newId: () => `new${++counter}`, now: 1000, timeZone: "Europe/Amsterdam" });
 const ids = result => result.result.tasks.map(t => t.id);
 
 test("TOOLS lists the 8 tools with input schemas", () => {
@@ -47,8 +47,10 @@ test("list_tasks defaults to open tasks and reports today", () => {
 
 test("list_tasks output uses friendly names", () => {
   const t3 = call("list_tasks", { search: "bank" }).result.tasks[0];
-  assert.deepEqual(t3, { id: "t3", title: "Call bank", matrix: "Work", quadrant: 1, quadrant_name: "Do first",
-    due_date: TODAY, due_time: "09:00", duration_minutes: 30, notes: "", done: false });
+  const { calendar_link: link, ...rest } = t3;
+  assert.match(link, /^https:\/\/calendar\.google\.com\//);
+  assert.deepEqual(rest, { id: "t3", title: "Call bank", matrix: "Work", quadrant: 1, quadrant_name: "Do first",
+    due_date: TODAY, due_time: "09:00", duration_minutes: 30, notes: "", done: false, remind_by: [], remind_before: 60 });
 });
 
 test("list_tasks filters by matrix name, quadrant and status", () => {
@@ -74,7 +76,7 @@ test("add_task uses defaults", () => {
   assert.equal(ok, true);
   const added = state.tasks.at(-1);
   assert.deepEqual(added, { id: added.id, boardId: "b1", q: 1, title: "Write report", notes: "", date: "", time: "",
-    dur: 30, done: false, created: 1000 });
+    dur: 30, done: false, created: 1000, remindBy: [], remindBefore: 60 });
   assert.equal(result.id, added.id);
   assert.equal(result.matrix, "Personal");
 });
@@ -83,7 +85,7 @@ test("add_task stores a deadline and options", () => {
   const { state } = call("add_task", { title: "Send invoice", matrix: "Work", quadrant: 2, due_date: "2026-11-28",
     due_time: "17:00", duration_minutes: 45, notes: "PDF" });
   assert.deepEqual(state.tasks.at(-1), { id: state.tasks.at(-1).id, boardId: "b2", q: 2, title: "Send invoice",
-    notes: "PDF", date: "2026-11-28", time: "17:00", dur: 45, done: false, created: 1000 });
+    notes: "PDF", date: "2026-11-28", time: "17:00", dur: 45, done: false, created: 1000, remindBy: [], remindBefore: 60 });
 });
 
 test("add_task ids are safe base-36", () => {
@@ -198,4 +200,43 @@ test("null arguments count as not given", () => {
   const updated = call("update_task", { id: "t2", notes: null, title: null });
   assert.deepEqual([updated.state.tasks.find(t => t.id === "t2").notes, updated.state.tasks.find(t => t.id === "t2").title],
     ["vendor ACME", "Pay invoice"]);
+});
+
+test("add_task stores remind_by and remind_before", () => {
+  const { state, result } = call("add_task", { title: "Send invoice", due_date: "2026-11-28", due_time: "17:00",
+    remind_by: ["phone", "email"], remind_before: 1440 });
+  assert.deepEqual([state.tasks.at(-1).remindBy, state.tasks.at(-1).remindBefore], [["phone", "email"], 1440]);
+  assert.deepEqual([result.remind_by, result.remind_before], [["phone", "email"], 1440]);
+});
+
+test("add_task defaults to no reminder", () => {
+  const { state } = call("add_task", { title: "x" });
+  assert.deepEqual([state.tasks.at(-1).remindBy, state.tasks.at(-1).remindBefore], [[], 60]);
+});
+
+test("update_task changes reminders", () => {
+  const { state } = call("update_task", { id: "t3", remind_by: ["email"], remind_before: 15 });
+  const t3 = state.tasks.find(t => t.id === "t3");
+  assert.deepEqual([t3.remindBy, t3.remindBefore], [["email"], 15]);
+});
+
+test("add_task rejects remind_by sms and remind_before 30", () => {
+  assert.match(call("add_task", { title: "x", remind_by: ["sms"] }).error, /phone.*email/);
+  assert.equal(call("add_task", { title: "x", remind_by: "phone" }).ok, false);
+  assert.match(call("add_task", { title: "x", remind_before: 30 }).error, /0, 15, 60.*1440/);
+});
+
+test("task view includes calendar_link for timed and all-day tasks", () => {
+  const timed = call("list_tasks", { search: "bank" }).result.tasks[0].calendar_link;
+  const url = new URL(timed);
+  assert.equal(url.origin + url.pathname, "https://calendar.google.com/calendar/render");
+  assert.equal(url.searchParams.get("action"), "TEMPLATE");
+  assert.equal(url.searchParams.get("text"), "Call bank");
+  assert.equal(url.searchParams.get("dates"), "20261127T090000/20261127T093000");
+  assert.equal(url.searchParams.get("ctz"), "Europe/Amsterdam");
+  assert.equal(url.searchParams.get("details"), "Eisenhower: Q1 · Do first (Urgent & important)\nBoard: Work");
+  const allDay = new URL(call("list_tasks", { search: "trip" }).result.tasks[0].calendar_link);
+  assert.equal(allDay.searchParams.get("dates"), "20261203/20261204");
+  assert.equal(allDay.searchParams.get("ctz"), null);
+  assert.equal(call("list_tasks", { search: "roadmap" }).result.tasks[0].calendar_link, "");
 });

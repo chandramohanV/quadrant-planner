@@ -7,8 +7,10 @@ const validTask = (over = {}) => ({ id: "t1", boardId: "b1", q: 2, title: "Plan"
   time: "09:00", dur: 30, done: false, created: 1764000000000, ...over });
 const validState = (over = {}) => ({ boards: [{ id: "b1", name: "Personal" }], tasks: [validTask()], ...over });
 
+const withReminderDefaults = state => ({ ...state, tasks: state.tasks.map(t => ({ remindBy: [], remindBefore: 60, ...t })) });
+
 test("validateState accepts a valid state", () => {
-  assert.deepEqual(validateState(validState()), { ok: true, state: validState() });
+  assert.deepEqual(validateState(validState()), { ok: true, state: withReminderDefaults(validState()) });
 });
 
 test("validateState accepts empty lists", () => {
@@ -17,7 +19,7 @@ test("validateState accepts empty lists", () => {
 
 test("validateState drops unknown fields", () => {
   const result = validateState(validState({ view: "list", tasks: [validTask({ extra: 1 })] }));
-  assert.deepEqual(result.state, validState());
+  assert.deepEqual(result.state, withReminderDefaults(validState()));
 });
 
 test("validateState rejects non-object body", () => {
@@ -56,7 +58,7 @@ test("validateState rejects ids with characters that are unsafe in HTML", () => 
 
 test("saveState replaces all rows in one batch and bumps the revision", async () => {
   const db = createFakeD1({ rev: 4 });
-  const result = await saveState(db, validState({ boards: [{ id: "b1", name: "P" }, { id: "b2", name: "W" }] }), 4);
+  const result = await saveState(db, withReminderDefaults(validState({ boards: [{ id: "b1", name: "P" }, { id: "b2", name: "W" }] })), 4);
   assert.deepEqual(result, { ok: true, rev: 5 });
   assert.equal(db.batches.length, 1);
   const [bump, first, second, ...inserts] = db.batches[0];
@@ -66,7 +68,7 @@ test("saveState replaces all rows in one batch and bumps the revision", async ()
   assert.match(second.sql, /^DELETE FROM boards/);
   assert.equal(inserts.length, 3);
   assert.deepEqual(inserts[1].args, ["b2", "W", 1]);
-  assert.deepEqual(inserts[2].args, ["t1", "b1", 2, "Plan", "", "2026-11-27", "09:00", 30, 0, 1764000000000, 0]);
+  assert.deepEqual(inserts[2].args, ["t1", "b1", 2, "Plan", "", "2026-11-27", "09:00", 30, 0, 1764000000000, 0, "", 60]);
 });
 
 test("saveState refuses a stale revision and writes nothing", async () => {
@@ -82,5 +84,42 @@ test("loadState maps rows to app objects", async () => {
     tasks: [{ id: "t1", board_id: "b1", q: 2, title: "Plan", notes: "", date: "2026-11-27", time: "09:00", dur: 30,
       done: 1, created: 1764000000000, position: 0 }],
   });
-  assert.deepEqual(await loadState(db), { rev: 7, ...validState({ tasks: [validTask({ done: true })] }) });
+  assert.deepEqual(await loadState(db), { rev: 7, ...withReminderDefaults(validState({ tasks: [validTask({ done: true })] })) });
+});
+
+test("validateState defaults missing reminder fields", () => {
+  const result = validateState(validState());
+  assert.deepEqual([result.state.tasks[0].remindBy, result.state.tasks[0].remindBefore], [[], 60]);
+});
+
+test("validateState keeps valid reminder fields", () => {
+  const result = validateState(validState({ tasks: [validTask({ remindBy: ["phone", "email"], remindBefore: 15 })] }));
+  assert.deepEqual([result.state.tasks[0].remindBy, result.state.tasks[0].remindBefore], [["phone", "email"], 15]);
+});
+
+test("validateState rejects bad remindBy and remindBefore", () => {
+  assert.equal(validateState(validState({ tasks: [validTask({ remindBy: ["sms"] })] })).ok, false);
+  assert.equal(validateState(validState({ tasks: [validTask({ remindBy: "phone" })] })).ok, false);
+  assert.equal(validateState(validState({ tasks: [validTask({ remindBy: ["phone", "phone"] })] })).ok, false);
+  assert.equal(validateState(validState({ tasks: [validTask({ remindBefore: 30 })] })).ok, false);
+});
+
+test("saveState writes remind columns", async () => {
+  const db = createFakeD1({ rev: 0 });
+  const { state } = validateState(validState({ tasks: [validTask({ remindBy: ["phone", "email"], remindBefore: 1440 })] }));
+  await saveState(db, state, 0);
+  const insertTask = db.batches[0].at(-1);
+  assert.match(insertTask.sql, /remind_by, remind_before/);
+  assert.deepEqual(insertTask.args.slice(-2), ["phone,email", 1440]);
+});
+
+test("loadState maps remind columns", async () => {
+  const db = createFakeD1({
+    boards: [{ id: "b1", name: "Personal", position: 0 }],
+    tasks: [{ id: "t1", board_id: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: 0, created: 1,
+      position: 0, remind_by: "email", remind_before: 15 }, { id: "t2", board_id: "b1", q: 2, title: "Old", notes: "",
+      date: "", time: "", dur: 30, done: 0, created: 1, position: 1, remind_by: "", remind_before: 60 }],
+  });
+  const { tasks } = await loadState(db);
+  assert.deepEqual([tasks[0].remindBy, tasks[0].remindBefore, tasks[1].remindBy], [["email"], 15, []]);
 });

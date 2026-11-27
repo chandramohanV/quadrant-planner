@@ -5,6 +5,10 @@ const QuadrantSync = (() => {
   const SAVE_DELAY_MS = 600;
   const RETRY_DELAY_MS = 5000;
   const DEFAULT_MINUTES = 30;
+  // Must match src/state.js.
+  const REMIND_CHANNELS = ["phone", "email"];
+  const REMIND_BEFORE_MINUTES = [0, 15, 60, 1440];
+  const DEFAULT_REMIND_BEFORE = 60;
 
   class Unauthorized extends Error {}
 
@@ -14,6 +18,8 @@ const QuadrantSync = (() => {
   const text = value => (typeof value === "string" ? value : "");
   const quadrant = value => ([1, 2, 3, 4].includes(value) ? value : 1);
   const wholeNumber = (value, fallback) => (Number.isFinite(value) ? Math.round(value) : fallback);
+  const remindChannels = value => (Array.isArray(value) ? REMIND_CHANNELS.filter(c => value.includes(c)) : []);
+  const remindBefore = value => (REMIND_BEFORE_MINUTES.includes(value) ? value : DEFAULT_REMIND_BEFORE);
 
   function uniqueById(items) {
     const seen = new Set();
@@ -29,7 +35,7 @@ const QuadrantSync = (() => {
     const tasks = uniqueById(input.tasks).filter(t => boardIds.has(t.boardId)).map(t => ({
       id: t.id, boardId: t.boardId, q: quadrant(t.q), title: text(t.title), notes: text(t.notes), date: text(t.date),
       time: text(t.time), dur: wholeNumber(t.dur, DEFAULT_MINUTES), done: t.done === true,
-      created: wholeNumber(t.created, Date.now()),
+      created: wholeNumber(t.created, Date.now()), remindBy: remindChannels(t.remindBy), remindBefore: remindBefore(t.remindBefore),
     }));
     return { boards, tasks };
   }
