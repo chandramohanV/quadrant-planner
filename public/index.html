@@ -285,12 +285,18 @@ async function loadFromServer(){
     else showLogin("Can't reach the server. Check your connection, then press Open.");
   }
 }
-// Pick up changes made on other devices, unless this one still has unsaved edits.
+// Pick up changes made on other devices or through MCP, unless this one has unsaved edits or the user is typing.
+const REFRESH_INTERVAL_MS = 30000;
+const isUserEditing = () => {
+  const el = document.activeElement;
+  const typing = ["INPUT","TEXTAREA"].includes(el?.tagName) && el.type !== "password" && el.value !== "";
+  return $("#scrim").classList.contains("open") || typing;
+};
 async function refreshFromServer(){
-  if (document.hidden || !$("#login").hidden || !S.boards.length || sync.isDirty()) return;
+  if (document.hidden || !$("#login").hidden || !S.boards.length || sync.isDirty() || isUserEditing()) return;
   try {
     const remote = await sync.fetchState();
-    if (sync.isDirty() || !remote.boards.length) return;
+    if (sync.isDirty() || isUserEditing() || !remote.boards.length) return;
     applyRemote(remote); render();
   } catch(err) {
     if (err instanceof QuadrantSync.Unauthorized){ sync.clearPassword(); showLogin("Your password has changed. Enter the new one."); }
@@ -303,6 +309,8 @@ $("#loginForm").addEventListener("submit", e => {
   loadFromServer();
 });
 document.addEventListener("visibilitychange", refreshFromServer);
+window.addEventListener("focus", refreshFromServer);
+setInterval(refreshFromServer, REFRESH_INTERVAL_MS);
 
 function toast(msg, ms=1800){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),ms); }
 

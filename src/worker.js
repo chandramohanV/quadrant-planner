@@ -7,6 +7,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const STATE_PATH = "/api/state";
 const MCP_PATH = "/mcp";
 const DEFAULT_TIME_ZONE = "UTC";
+const WELL_KNOWN_PREFIX = "/.well-known/";
 
 // Same base-36 shape as the app's uid(), so ids from either side look alike.
 const createId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -64,6 +65,8 @@ async function handleApi(request, env, pathname) {
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
+    // MCP clients probe these for OAuth after a 401; a 404 tells them there is no sign-in flow (the app page would confuse them).
+    if (pathname.startsWith(WELL_KNOWN_PREFIX)) return error(404, "Not found");
     if (!isProtected(pathname)) return env.ASSETS.fetch(request);
     if (!(await isAuthorized(request, env.APP_PASSWORD))) return error(401, "Wrong or missing password");
     if (pathname === MCP_PATH) return handleMcp(request, mcpDeps(env));

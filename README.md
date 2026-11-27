@@ -25,13 +25,14 @@ and **⋯ → Import backup** on the live site.
 The Worker also serves an MCP server at `/mcp`, protected by the same password. It gives an AI assistant these tools:
 `list_matrices`, `list_tasks` (filter by matrix, quadrant, open or done, overdue/today/week, text), `add_task` (with an
 optional deadline `due_date` + `due_time`), `update_task`, `complete_task`, `delete_task`, `add_matrix` and
-`rename_matrix`. Changes appear in the app, and saves never overwrite edits made in the app at the same time. "Today"
-uses the `TIME_ZONE` variable in `wrangler.jsonc`.
+`rename_matrix`. Changes show up in an open app when you switch back to it, or within 30 seconds. If you edit the
+app in the same moment, your app edit is refused and the app asks you to redo it. Nothing is silently overwritten.
+"Today" uses the `TIME_ZONE` variable in `wrangler.jsonc`.
 
 **Claude Code** (available in every project):
 ```bash
 claude mcp add --scope user --transport http quadrant https://quadrant-planner.component-marketplace.workers.dev/mcp --header "Authorization: Bearer YOUR_PASSWORD"
-claude mcp list        # quadrant: … ✔ Connected
+claude mcp list        # quadrant: … ✓ Connected
 ```
 
 **Gemini CLI**: add this to `~/.gemini/settings.json` (on Windows `%USERPROFILE%\.gemini\settings.json`), then run
@@ -46,7 +47,8 @@ claude mcp list        # quadrant: … ✔ Connected
   }
 }
 ```
-If you change `APP_PASSWORD`, update it in both places.
+Both tools store the password as plain text in their config file (`~/.claude.json` or `settings.json`), so keep those
+files private. If you change `APP_PASSWORD`, update it in both places.
 
 ## Project layout
 - `public/`: the app (static files). `sync.js` talks to the API.

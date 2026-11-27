@@ -99,6 +99,13 @@ test("mcp routes to the handler", async () => {
   assert.equal((await res.json()).result.serverInfo.name, "quadrant");
 });
 
+test("OAuth discovery paths return 404 instead of the app page", async () => {
+  for (const path of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource/mcp"]) {
+    const res = await worker.fetch(new Request(`https://x${path}`), envWith());
+    assert.equal(res.status, 404, path);
+  }
+});
+
 test("other methods on /api/state return 405", async () => {
   const res = await worker.fetch(api("/api/state", { method: "DELETE" }), envWith());
   assert.equal(res.status, 405);

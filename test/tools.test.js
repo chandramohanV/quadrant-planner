@@ -182,3 +182,20 @@ test("read tools return no state", () => {
 test("unknown tool returns an error", () => {
   assert.equal(call("drop_everything").ok, false);
 });
+
+test("unknown arguments are rejected with the allowed names", () => {
+  const result = call("add_task", { title: "x", deadline: "2026-11-28" });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /deadline/);
+  assert.match(result.error, /due_date/);
+  assert.equal(call("update_task", { id: "t1", done: true }).ok, false);
+});
+
+test("null arguments count as not given", () => {
+  const added = call("add_task", { title: "x", quadrant: null, notes: null, matrix: null, due_date: null });
+  assert.equal(added.ok, true);
+  assert.deepEqual([added.state.tasks.at(-1).q, added.state.tasks.at(-1).notes, added.state.tasks.at(-1).date], [1, "", ""]);
+  const updated = call("update_task", { id: "t2", notes: null, title: null });
+  assert.deepEqual([updated.state.tasks.find(t => t.id === "t2").notes, updated.state.tasks.find(t => t.id === "t2").title],
+    ["vendor ACME", "Pay invoice"]);
+});
