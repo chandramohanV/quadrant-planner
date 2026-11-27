@@ -82,6 +82,23 @@ test("PUT over 1 MB returns 413 and saves nothing", async () => {
   assert.equal(db.batches.length, 0);
 });
 
+const mcpInit = auth => new Request("https://x/mcp", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", ...(auth ? { Authorization: `Bearer ${auth}` } : {}) },
+  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }),
+});
+
+test("mcp without password returns 401", async () => {
+  assert.equal((await worker.fetch(mcpInit(null), envWith())).status, 401);
+  assert.equal((await worker.fetch(mcpInit("wrong"), envWith())).status, 401);
+});
+
+test("mcp routes to the handler", async () => {
+  const res = await worker.fetch(mcpInit(SECRET), envWith());
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).result.serverInfo.name, "quadrant");
+});
+
 test("other methods on /api/state return 405", async () => {
   const res = await worker.fetch(api("/api/state", { method: "DELETE" }), envWith());
   assert.equal(res.status, 405);
