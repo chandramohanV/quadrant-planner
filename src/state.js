@@ -4,11 +4,13 @@ const isString = value => typeof value === "string";
 const isInteger = value => Number.isInteger(value);
 const isBoolean = value => typeof value === "boolean";
 const isQuadrant = value => isInteger(value) && value >= 1 && value <= 4;
-const isNonEmptyString = value => isString(value) && value.length > 0;
+// Ids end up in HTML attributes on every device, so only allow characters that can never break out of one.
+const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const isId = value => isString(value) && ID_PATTERN.test(value);
 
-const BOARD_FIELDS = { id: isNonEmptyString, name: isString };
+const BOARD_FIELDS = { id: isId, name: isString };
 const TASK_FIELDS = {
-  id: isNonEmptyString, boardId: isNonEmptyString, q: isQuadrant, title: isString, notes: isString,
+  id: isId, boardId: isId, q: isQuadrant, title: isString, notes: isString,
   date: isString, time: isString, dur: isInteger, done: isBoolean, created: isInteger,
 };
 
@@ -56,27 +58,42 @@ const taskFromRow = row => ({
   dur: row.dur, done: row.done === 1, created: row.created,
 });
 
+const SELECT_REV = "SELECT rev FROM meta WHERE id = 1";
+
+async function currentRev(db) {
+  const { results } = await db.prepare(SELECT_REV).all();
+  return results[0].rev;
+}
+
 export async function loadState(db) {
-  const [boards, tasks] = await Promise.all([
+  const [rev, boards, tasks] = await Promise.all([
+    currentRev(db),
     db.prepare("SELECT * FROM boards ORDER BY position").all(),
     db.prepare("SELECT * FROM tasks ORDER BY position").all(),
   ]);
-  return { boards: boards.results.map(boardFromRow), tasks: tasks.results.map(taskFromRow) };
+  return { rev, boards: boards.results.map(boardFromRow), tasks: tasks.results.map(taskFromRow) };
 }
 
 const INSERT_BOARD = "INSERT INTO boards (id, name, position) VALUES (?, ?, ?)";
 const INSERT_TASK = "INSERT INTO tasks (id, board_id, q, title, notes, date, time, dur, done, created, position) "
   + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-// One batch runs as a single transaction, so a failed save leaves the previous state intact.
-export async function saveState(db, { boards, tasks }) {
+// Saves only when the caller started from the latest revision, so a device holding an old copy cannot
+// overwrite newer changes. The revision read and the batch are separate calls; the gap is milliseconds and
+// this is a single-owner app, so that window is accepted. The batch itself is one transaction.
+export async function saveState(db, { boards, tasks }, expectedRev) {
+  const rev = await currentRev(db);
+  if (rev !== expectedRev) return { ok: false, rev };
+  const nextRev = rev + 1;
   const insertBoard = db.prepare(INSERT_BOARD);
   const insertTask = db.prepare(INSERT_TASK);
   await db.batch([
+    db.prepare("UPDATE meta SET rev = ? WHERE rev = ?").bind(nextRev, rev),
     db.prepare("DELETE FROM tasks"),
     db.prepare("DELETE FROM boards"),
     ...boards.map((b, position) => insertBoard.bind(b.id, b.name, position)),
     ...tasks.map((t, position) => insertTask.bind(
       t.id, t.boardId, t.q, t.title, t.notes, t.date, t.time, t.dur, t.done ? 1 : 0, t.created, position)),
   ]);
+  return { ok: true, rev: nextRev };
 }

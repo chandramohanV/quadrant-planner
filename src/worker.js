@@ -19,14 +19,23 @@ async function readJsonBody(request) {
   }
 }
 
+// The client sends the revision its edits are based on; anything else means it skipped loading first.
+function expectedRevision(request) {
+  const header = request.headers.get("If-Match") ?? "";
+  return /^\d+$/.test(header) ? Number(header) : null;
+}
+
 async function putState(request, db) {
+  const expectedRev = expectedRevision(request);
+  if (expectedRev === null) return error(428, "Send the If-Match revision you loaded");
   const { body, status } = await readJsonBody(request);
   if (status === 413) return error(413, "Data is larger than 1 MB");
   if (status === 400) return error(400, "Body is not valid JSON");
   const result = validateState(body);
   if (!result.ok) return error(400, result.error);
-  await saveState(db, result.state);
-  return new Response(null, { status: 204 });
+  const saved = await saveState(db, result.state, expectedRev);
+  if (!saved.ok) return json({ error: "Changed on another device; load again", rev: saved.rev }, 409);
+  return json({ rev: saved.rev });
 }
 
 async function handleApi(request, env) {

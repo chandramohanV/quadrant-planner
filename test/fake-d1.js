@@ -1,5 +1,6 @@
 // In-memory stand-in for the D1 binding: records batches and serves canned SELECT results.
-export function createFakeD1(tables = { boards: [], tasks: [] }) {
+export function createFakeD1({ boards = [], tasks = [], rev = 0 } = {}) {
+  const tables = { boards, tasks, meta: [{ rev }] };
   const batches = [];
   return {
     batches,

@@ -122,7 +122,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
 .menu.open{display:block}
 .menu button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:9px 12px;border-radius:8px;font-size:14px}
 .menu button:hover{background:var(--chip)}
-.toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:.2s;z-index:60;pointer-events:none}
+.toast{position:fixed;max-width:calc(100vw - 32px);text-align:center;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:.2s;z-index:60;pointer-events:none}
 .toast.show{opacity:1;transform:translateX(-50%)}
 .sync{font-size:12.5px;color:var(--muted)}
 .sync.bad{color:var(--q1);font-weight:650}
@@ -218,6 +218,10 @@ const sync = QuadrantSync.createSync({
   storage: localStorage,
   onStatus: showSyncStatus,
   onUnauthorized: () => { sync.clearPassword(); showLogin("Your password has changed. Enter the new one."); },
+  onConflict: async () => {
+    await loadFromServer();
+    toast("Another device changed your tasks, so the latest version was loaded. Redo your last change if it's missing.", 6000);
+  },
 });
 const save = () => {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs())) } catch(e) {}
@@ -230,10 +234,16 @@ function showSyncStatus(status){
   const el = $("#syncStatus");
   el.textContent = SYNC_LABELS[status];
   el.classList.toggle("bad", status==="error" || status==="rejected");
-  if (status==="saved") localStorage.removeItem(LEGACY_KEY);  // the server now holds everything
+  if (status==="saved" && legacyUploadPending){ localStorage.removeItem(LEGACY_KEY); legacyUploadPending = false; }
 }
 
 /* ---------- Server: password, loading, first-time upload ---------- */
+// True while this browser's old-version tasks have been added but not yet confirmed saved on the server.
+let legacyUploadPending = false;
+function readLegacy(){
+  const legacy = QuadrantSync.normalizeData(readJson(LEGACY_KEY));
+  return legacy && legacy.boards.length ? legacy : null;
+}
 function showLogin(msg){
   $("#loginMsg").textContent = msg;
   $("#loginPw").value = sync.password();
@@ -246,18 +256,30 @@ function applyRemote(remote){
   S.boards = remote.boards; S.tasks = remote.tasks;
 }
 // An empty server gets this browser's old tasks if it has any, otherwise the sample matrices.
-function seedServer(){
-  const legacy = QuadrantSync.normalizeData(readJson(LEGACY_KEY));
-  const seed = legacy && legacy.boards.length ? legacy : defaultState();
-  sync.setBaseline({boards:[], tasks:[]});
+function seedServer(remote){
+  const legacy = readLegacy();
+  const seed = legacy || defaultState();
+  legacyUploadPending = Boolean(legacy);
+  sync.setBaseline({rev:remote.rev, boards:[], tasks:[]});
   S.boards = seed.boards; S.tasks = seed.tasks;
+}
+// When the server already has data, old-version tasks in this browser are only added when the user asks.
+function mergeLegacy(){
+  const legacy = readLegacy(); if (!legacy) return;
+  const boardIds = new Set(S.boards.map(b => b.id)), taskIds = new Set(S.tasks.map(t => t.id));
+  const newBoards = legacy.boards.filter(b => !boardIds.has(b.id)), newTasks = legacy.tasks.filter(t => !taskIds.has(t.id));
+  if (!newBoards.length && !newTasks.length){ localStorage.removeItem(LEGACY_KEY); toast("Those tasks are already here"); return; }
+  S.boards.push(...newBoards); S.tasks.push(...newTasks);
+  legacyUploadPending = true;
+  render(); toast(`Added ${newTasks.length} task${newTasks.length===1?"":"s"} from this browser`);
 }
 async function loadFromServer(){
   try {
     const remote = await sync.fetchState();
-    remote.boards.length ? applyRemote(remote) : seedServer();
+    remote.boards.length ? applyRemote(remote) : seedServer(remote);
     $("#login").hidden = true;
     render();
+    if (remote.boards.length && readLegacy()) toast("This browser has tasks from the old version. Add them from the ⋯ menu.", 6000);
   } catch(err) {
     if (err instanceof QuadrantSync.Unauthorized){ sync.clearPassword(); showLogin("That password didn't work. Try again."); }
     else showLogin("Can't reach the server. Check your connection, then press Open.");
@@ -282,7 +304,7 @@ $("#loginForm").addEventListener("submit", e => {
 });
 document.addEventListener("visibilitychange", refreshFromServer);
 
-function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),1800); }
+function toast(msg, ms=1800){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),ms); }
 
 /* ---------- Google Calendar & ICS ---------- */
 function pad(n){return String(n).padStart(2,"0")}
@@ -333,7 +355,7 @@ function metaTags(t, showBoard){
     const late = !t.done && t.date < today();
     const d = new Date(t.date+"T00:00");
     const label = t.date===today() ? "Today" : d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
-    out.push(`<span class="tag ${late?"late":""}">📅 ${label}${t.time?" · "+t.time:""}</span>`);
+    out.push(`<span class="tag ${late?"late":""}">📅 ${label}${t.time?" · "+esc(t.time):""}</span>`);
   }
   if (t.notes) out.push(`<span class="tag">📝</span>`);
   return out.join("");
@@ -347,7 +369,7 @@ function renderBoards(){
   if (S.view==="list") h += `<button class="board ${S.listBoard==="all"?"on":""}" data-board="all">All boards <span class="n">${S.tasks.filter(t=>!t.done).length}</span></button>`;
   S.boards.forEach(b=>{
     const on = S.view==="list" ? S.listBoard===b.id : S.active===b.id;
-    h += `<button class="board ${on?"on":""}" data-board="${b.id}">${esc(b.name)} <span class="n">${counts(b.id)}</span></button>`;
+    h += `<button class="board ${on?"on":""}" data-board="${esc(b.id)}">${esc(b.name)} <span class="n">${counts(b.id)}</span></button>`;
   });
   h += `<button class="board add" id="addBoard">+ New matrix</button>`;
   $("#boards").innerHTML = h;
@@ -369,7 +391,7 @@ function renderMatrix(){
   $("#main").innerHTML = h;
 }
 function cardHTML(t){
-  return `<div class="card ${t.done?"done":""}" draggable="true" data-id="${t.id}">
+  return `<div class="card ${t.done?"done":""}" draggable="true" data-id="${esc(t.id)}">
     <button class="check ${t.done?"on":""}" data-act="toggle" aria-label="Done"></button>
     <div class="cbody" data-act="edit"><div class="ct">${esc(t.title)}</div><div class="cmeta">${metaTags(t,false)}</div></div>
     <div class="cact">
@@ -392,7 +414,7 @@ function renderList(){
     <select id="sort"><option value="due">Group by quadrant · by due date</option><option value="flat">Flat list · by due date</option></select>
     <button class="btn" id="exportIcs" title="Download visible tasks as .ics">⬇ .ics</button>
   </div>`;
-  const row = t => `<div class="row ${t.done?"done":""}" data-id="${t.id}" style="--qc:${Q[t.q].c}">
+  const row = t => `<div class="row ${t.done?"done":""}" data-id="${esc(t.id)}" style="--qc:${Q[t.q].c}">
       <button class="check ${t.done?"on":""}" data-act="toggle" aria-label="Done"></button>
       <div class="ct" data-act="edit">${esc(t.title)}</div>
       <div class="rowside"><div class="cmeta">${metaTags(t,showBoard)}</div>
@@ -428,10 +450,10 @@ function openEditor(t){
   sh.innerHTML = `<h2>${isNew?"New task":"Edit task"}</h2>
     <div class="field"><label>Task</label><input id="fTitle" value="${esc(t.title)}" placeholder="What needs doing?" autocomplete="off"></div>
     <div class="field"><label>Quadrant</label><div class="qpick">${[1,2,3,4].map(n=>`<button type="button" data-q="${n}" class="${t.q===n?"on":""}" style="--qc:${Q[n].c};--qs:${Q[n].s}">Q${n} · ${Q[n].name}<small>${Q[n].sub}</small></button>`).join("")}</div></div>
-    <div class="field"><label>Matrix</label><select id="fBoard">${S.boards.map(b=>`<option value="${b.id}" ${b.id===t.boardId?"selected":""}>${esc(b.name)}</option>`).join("")}</select></div>
+    <div class="field"><label>Matrix</label><select id="fBoard">${S.boards.map(b=>`<option value="${esc(b.id)}" ${b.id===t.boardId?"selected":""}>${esc(b.name)}</option>`).join("")}</select></div>
     <div class="grid3">
-      <div class="field"><label>Date</label><input id="fDate" type="date" value="${t.date}"></div>
-      <div class="field"><label>Time</label><input id="fTime" type="time" value="${t.time}"></div>
+      <div class="field"><label>Date</label><input id="fDate" type="date" value="${esc(t.date)}"></div>
+      <div class="field"><label>Time</label><input id="fTime" type="time" value="${esc(t.time)}"></div>
       <div class="field"><label>Minutes</label><input id="fDur" type="number" min="5" step="5" value="${t.dur||30}"></div>
     </div>
     <div class="field"><label>Notes</label><textarea id="fNotes" placeholder="Details, links…">${esc(t.notes)}</textarea></div>
@@ -533,6 +555,7 @@ $("#fab").onclick = () => openEditor();
 $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
   {label:"⬇ Export backup (.json)", fn:()=>{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:"application/json"})); a.download="quadrant-backup-"+today()+".json"; a.click(); }},
   {label:"⬆ Import backup", fn:()=>$("#importFile").click()},
+  ...(readLegacy() ? [{label:"⬆ Add tasks from the old version (this browser)", fn:mergeLegacy}] : []),
   {label:"📆 Export all open tasks (.ics)", fn:()=>{ const l=S.tasks.filter(t=>!t.done); l.length?downloadICS(l):toast("No open tasks"); }},
   "-",
   {label:"Reset to sample data", color:"var(--q1)", fn:async()=>{ if (await askConfirm("Reset everything?", "All matrices and tasks will be erased on every device.", "Reset")){ const d=defaultState(); S.boards=d.boards; S.tasks=d.tasks; S.active=d.active; render(); } }},

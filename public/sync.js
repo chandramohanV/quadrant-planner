@@ -8,6 +8,8 @@ const QuadrantSync = (() => {
 
   class Unauthorized extends Error {}
 
+  // Must match the server's id rule: ids are written into HTML attributes.
+  const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
   const isObject = value => typeof value === "object" && value !== null;
   const text = value => (typeof value === "string" ? value : "");
   const quadrant = value => ([1, 2, 3, 4].includes(value) ? value : 1);
@@ -15,7 +17,7 @@ const QuadrantSync = (() => {
 
   function uniqueById(items) {
     const seen = new Set();
-    return items.filter(item => isObject(item) && typeof item.id === "string" && item.id
+    return items.filter(item => isObject(item) && typeof item.id === "string" && ID_PATTERN.test(item.id)
       && !seen.has(item.id) && seen.add(item.id));
   }
 
@@ -32,8 +34,9 @@ const QuadrantSync = (() => {
     return { boards, tasks };
   }
 
-  function createSync({ fetchFn, storage, onStatus, onUnauthorized }) {
+  function createSync({ fetchFn, storage, onStatus, onUnauthorized, onConflict }) {
     let baseline = null;   // JSON the server is known to hold
+    let rev = null;        // server revision the baseline came from; sent with every save
     let pending = null;    // JSON waiting to be sent
     let timer = null;
     let inFlight = false;
@@ -66,7 +69,12 @@ const QuadrantSync = (() => {
       inFlight = true;
       let res = null;
       try {
-        res = await fetchFn(API_STATE, { method: "PUT", headers: { ...authHeaders(), "Content-Type": "application/json" }, body });
+        res = await fetchFn(API_STATE, {
+          method: "PUT",
+          headers: { ...authHeaders(), "Content-Type": "application/json", "If-Match": String(rev) },
+          body,
+        });
+        if (res.ok) rev = (await res.json()).rev;
       } catch {
         res = null; // network failure: handled as retryable below
       } finally {
@@ -84,6 +92,11 @@ const QuadrantSync = (() => {
       if (res.status === 401) {
         pending = null;
         onUnauthorized();
+        return;
+      }
+      if (res.status === 409) {
+        pending = null;
+        onConflict();
         return;
       }
       if (!res.ok) {
@@ -120,7 +133,12 @@ const QuadrantSync = (() => {
       clearPassword: () => storage.removeItem(PASSWORD_KEY),
       fetchState,
       schedulePush,
-      setBaseline: data => { baseline = JSON.stringify(data); pending = null; clearTimeout(timer); },
+      setBaseline: ({ rev: loadedRev, boards, tasks }) => {
+        rev = loadedRev;
+        baseline = JSON.stringify({ boards, tasks });
+        pending = null;
+        clearTimeout(timer);
+      },
       isDirty: () => pending !== null || inFlight,
     };
   }

@@ -24,7 +24,7 @@ function memoryStorage() {
   };
 }
 
-function fakeFetch(responder = () => ({ status: 204 })) {
+function fakeFetch(responder = call => ({ status: 200, body: { rev: call } })) {
   const calls = [];
   const fetchFn = async (url, init = {}) => {
     calls.push({ url, ...init });
@@ -39,6 +39,7 @@ function setup(responder) {
   const network = fakeFetch(responder);
   const statuses = [];
   let unauthorized = 0;
+  let conflicts = 0;
   const storage = memoryStorage();
   storage.setItem("quadrant-password", "pw");
   const sync = QuadrantSync.createSync({
@@ -46,8 +47,10 @@ function setup(responder) {
     storage,
     onStatus: status => statuses.push(status),
     onUnauthorized: () => { unauthorized++; },
+    onConflict: () => { conflicts++; },
   });
-  return { QuadrantSync, sync, network, statuses, storage, unauthorizedCount: () => unauthorized };
+  return { QuadrantSync, sync, network, statuses, storage, unauthorizedCount: () => unauthorized,
+    conflictCount: () => conflicts };
 }
 
 beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
@@ -113,7 +116,7 @@ test("schedulePush does nothing when data matches what the server has", async ()
 });
 
 test("a failed push reports an error and retries", async () => {
-  const { sync, network, statuses } = setup(call => ({ status: call === 1 ? 503 : 204 }));
+  const { sync, network, statuses } = setup(call => ({ status: call === 1 ? 503 : 200, body: { rev: 1 } }));
   sync.setBaseline({ boards: [], tasks: [] });
   sync.schedulePush(data());
   mock.timers.tick(600);
@@ -131,10 +134,11 @@ test("a push that cannot reach the server retries", async () => {
   const statuses = [];
   let attempts = 0;
   const offlineSync = QuadrantSync.createSync({
-    fetchFn: async () => { attempts++; if (attempts === 1) throw new Error("offline"); return { status: 204, ok: true }; },
+    fetchFn: async () => { attempts++; if (attempts === 1) throw new Error("offline"); return { status: 200, ok: true, json: async () => ({ rev: 1 }) }; },
     storage: memoryStorage(),
     onStatus: status => statuses.push(status),
     onUnauthorized: () => {},
+    onConflict: () => {},
   });
   offlineSync.schedulePush(data());
   mock.timers.tick(600);
@@ -179,17 +183,60 @@ test("edits made while a push is in flight are pushed afterwards", async () => {
     storage: memoryStorage(),
     onStatus: () => {},
     onUnauthorized: () => {},
+    onConflict: () => {},
   });
   sync.setBaseline({ boards: [], tasks: [] });
   sync.schedulePush(data("First"));
   mock.timers.tick(600);
   sync.schedulePush(data("Second"));
-  release({ status: 204, ok: true });
+  release({ status: 200, ok: true, json: async () => ({ rev: 1 }) });
   await flush();
   assert.equal(sync.isDirty(), true);
   mock.timers.tick(600);
   await flush();
   assert.deepEqual(bodies.map(b => b.tasks[0].title), ["First", "Second"]);
+});
+
+test("normalizeData drops items whose ids are unsafe in HTML", () => {
+  const { QuadrantSync } = setup();
+  const result = QuadrantSync.normalizeData({ boards: [board, { id: '"><img src=x>', name: "Bad" }],
+    tasks: [fullTask, { ...fullTask, id: "bad id" }] });
+  assert.deepEqual(result.boards.map(b => b.id), ["b1"]);
+  assert.deepEqual(result.tasks.map(t => t.id), ["t1"]);
+});
+
+test("saves send the loaded revision, then the revision the server returned", async () => {
+  const { sync, network } = setup(call => ({ status: 200, body: { rev: 10 + call } }));
+  sync.setBaseline({ rev: 7, boards: [], tasks: [] });
+  sync.schedulePush(data("First"));
+  mock.timers.tick(600);
+  await flush();
+  sync.schedulePush(data("Second"));
+  mock.timers.tick(600);
+  await flush();
+  assert.deepEqual(network.calls.map(c => c.headers["If-Match"]), ["7", "11"]);
+});
+
+test("setBaseline compares only boards and tasks, not the revision", async () => {
+  const { sync, network } = setup();
+  sync.setBaseline({ rev: 3, ...data() });
+  sync.schedulePush(data());
+  mock.timers.tick(600);
+  await flush();
+  assert.equal(network.calls.length, 0);
+});
+
+test("409 on push calls onConflict and stops", async () => {
+  const { sync, network, conflictCount } = setup(() => ({ status: 409, body: { rev: 9 } }));
+  sync.setBaseline({ rev: 1, boards: [], tasks: [] });
+  sync.schedulePush(data());
+  mock.timers.tick(600);
+  await flush();
+  mock.timers.tick(60000);
+  await flush();
+  assert.equal(conflictCount(), 1);
+  assert.equal(network.calls.length, 1);
+  assert.equal(sync.isDirty(), false);
 });
 
 test("password helpers read and write device storage", () => {

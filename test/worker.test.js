@@ -9,10 +9,10 @@ const envWith = (db = createFakeD1()) => ({
   APP_PASSWORD: SECRET,
   ASSETS: { fetch: async () => new Response("asset") },
 });
-const api = (path, { method = "GET", body, auth = SECRET } = {}) => new Request(`https://x${path}`, {
+const api = (path, { method = "GET", body, auth = SECRET, ifMatch = "0" } = {}) => new Request(`https://x${path}`, {
   method,
   body,
-  headers: auth ? { Authorization: `Bearer ${auth}` } : {},
+  headers: { ...(auth ? { Authorization: `Bearer ${auth}` } : {}), ...(ifMatch === null ? {} : { "If-Match": ifMatch }) },
 });
 const validBody = JSON.stringify({ boards: [{ id: "b1", name: "P" }], tasks: [] });
 
@@ -32,17 +32,34 @@ test("unknown api path returns 404", async () => {
 });
 
 test("GET /api/state returns stored state", async () => {
-  const db = createFakeD1({ boards: [{ id: "b1", name: "P", position: 0 }], tasks: [] });
+  const db = createFakeD1({ rev: 3, boards: [{ id: "b1", name: "P", position: 0 }], tasks: [] });
   const res = await worker.fetch(api("/api/state"), envWith(db));
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { boards: [{ id: "b1", name: "P" }], tasks: [] });
+  assert.deepEqual(await res.json(), { rev: 3, boards: [{ id: "b1", name: "P" }], tasks: [] });
 });
 
-test("PUT /api/state saves and returns 204", async () => {
+test("PUT /api/state saves and returns the new revision", async () => {
   const db = createFakeD1();
   const res = await worker.fetch(api("/api/state", { method: "PUT", body: validBody }), envWith(db));
-  assert.equal(res.status, 204);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { rev: 1 });
   assert.equal(db.batches.length, 1);
+});
+
+test("PUT based on an old revision returns 409 and saves nothing", async () => {
+  const db = createFakeD1({ rev: 2 });
+  const res = await worker.fetch(api("/api/state", { method: "PUT", body: validBody, ifMatch: "1" }), envWith(db));
+  assert.equal(res.status, 409);
+  assert.equal(db.batches.length, 0);
+});
+
+test("PUT without a revision returns 428", async () => {
+  const db = createFakeD1();
+  const res = await worker.fetch(api("/api/state", { method: "PUT", body: validBody, ifMatch: null }), envWith(db));
+  assert.equal(res.status, 428);
+  const blank = await worker.fetch(api("/api/state", { method: "PUT", body: validBody, ifMatch: "" }), envWith(db));
+  assert.equal(blank.status, 428);
+  assert.equal(db.batches.length, 0);
 });
 
 test("PUT with invalid body returns 400 and saves nothing", async () => {
