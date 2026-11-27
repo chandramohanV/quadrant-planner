@@ -21,9 +21,36 @@ The first time you log in, any tasks left in that browser from the older local-o
 automatically. To move tasks from a different web address (for example `localhost`), use **⋯ → Export backup** there
 and **⋯ → Import backup** on the live site.
 
+## Use it from Claude Code or Gemini CLI (MCP)
+The Worker also serves an MCP server at `/mcp`, protected by the same password. It gives an AI assistant these tools:
+`list_matrices`, `list_tasks` (filter by matrix, quadrant, open or done, overdue/today/week, text), `add_task` (with an
+optional deadline `due_date` + `due_time`), `update_task`, `complete_task`, `delete_task`, `add_matrix` and
+`rename_matrix`. Changes appear in the app, and saves never overwrite edits made in the app at the same time. "Today"
+uses the `TIME_ZONE` variable in `wrangler.jsonc`.
+
+**Claude Code** (available in every project):
+```bash
+claude mcp add --scope user --transport http quadrant https://quadrant-planner.component-marketplace.workers.dev/mcp --header "Authorization: Bearer YOUR_PASSWORD"
+claude mcp list        # quadrant: … ✔ Connected
+```
+
+**Gemini CLI**: add this to `~/.gemini/settings.json` (on Windows `%USERPROFILE%\.gemini\settings.json`), then run
+`/mcp` in Gemini to check it:
+```json
+{
+  "mcpServers": {
+    "quadrant": {
+      "httpUrl": "https://quadrant-planner.component-marketplace.workers.dev/mcp",
+      "headers": { "Authorization": "Bearer YOUR_PASSWORD" }
+    }
+  }
+}
+```
+If you change `APP_PASSWORD`, update it in both places.
+
 ## Project layout
 - `public/`: the app (static files). `sync.js` talks to the API.
-- `src/`: the Worker. `worker.js` handles routing, `auth.js` checks the password, `state.js` handles validation and D1.
+- `src/`: the Worker. `worker.js` handles routing, `auth.js` checks the password, `state.js` handles validation and D1, `mcp.js` speaks the MCP protocol, and `tools.js` holds the MCP tools.
 - `migrations/`: the D1 schema.
 - `test/`: run with `npm test` (Node's built-in test runner, no install needed).
 
