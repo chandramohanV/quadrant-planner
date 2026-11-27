@@ -1,0 +1,184 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { TOOLS, runTool, todayIn } from "../src/tools.js";
+
+const TODAY = "2026-11-27";
+const task = (over = {}) => ({ id: "t1", boardId: "b1", q: 2, title: "Plan roadmap", notes: "", date: "", time: "",
+  dur: 30, done: false, created: 1, ...over });
+const sampleState = () => ({
+  boards: [{ id: "b1", name: "Personal" }, { id: "b2", name: "Work" }],
+  tasks: [
+    task(),
+    task({ id: "t2", boardId: "b2", q: 1, title: "Pay invoice", date: "2026-11-25", notes: "vendor ACME" }),
+    task({ id: "t3", boardId: "b2", q: 1, title: "Call bank", date: TODAY, time: "09:00" }),
+    task({ id: "t4", boardId: "b1", q: 4, title: "Old thing", done: true }),
+    task({ id: "t5", boardId: "b1", q: 3, title: "Book trip", date: "2026-12-03" }),
+  ],
+});
+let counter = 0;
+const call = (name, args = {}, state = sampleState()) =>
+  runTool(name, args, { state, today: TODAY, newId: () => `new${++counter}`, now: 1000 });
+const ids = result => result.result.tasks.map(t => t.id);
+
+test("TOOLS lists the 8 tools with input schemas", () => {
+  assert.deepEqual(TOOLS.map(t => t.name).sort(), ["add_matrix", "add_task", "complete_task", "delete_task",
+    "list_matrices", "list_tasks", "rename_matrix", "update_task"]);
+  for (const tool of TOOLS) assert.equal(tool.inputSchema.type, "object");
+});
+
+test("todayIn uses the time zone", () => {
+  assert.equal(todayIn("Europe/Amsterdam", new Date("2026-11-27T23:30:00Z")), "2026-11-28");
+  assert.equal(todayIn("UTC", new Date("2026-11-27T23:30:00Z")), "2026-11-27");
+});
+
+test("list_matrices counts open and done", () => {
+  const { result } = call("list_matrices");
+  assert.deepEqual(result.matrices, [
+    { id: "b1", name: "Personal", open_tasks: 2, done_tasks: 1 },
+    { id: "b2", name: "Work", open_tasks: 2, done_tasks: 0 },
+  ]);
+});
+
+test("list_tasks defaults to open tasks and reports today", () => {
+  const result = call("list_tasks");
+  assert.equal(result.result.today, TODAY);
+  assert.deepEqual(ids(result).sort(), ["t1", "t2", "t3", "t5"]);
+});
+
+test("list_tasks output uses friendly names", () => {
+  const t3 = call("list_tasks", { search: "bank" }).result.tasks[0];
+  assert.deepEqual(t3, { id: "t3", title: "Call bank", matrix: "Work", quadrant: 1, quadrant_name: "Do first",
+    due_date: TODAY, due_time: "09:00", duration_minutes: 30, notes: "", done: false });
+});
+
+test("list_tasks filters by matrix name, quadrant and status", () => {
+  assert.deepEqual(ids(call("list_tasks", { matrix: "work" })).sort(), ["t2", "t3"]);
+  assert.deepEqual(ids(call("list_tasks", { quadrant: 1 })).sort(), ["t2", "t3"]);
+  assert.deepEqual(ids(call("list_tasks", { status: "done" })), ["t4"]);
+  assert.equal(ids(call("list_tasks", { status: "all" })).length, 5);
+});
+
+test("list_tasks filters by due window", () => {
+  assert.deepEqual(ids(call("list_tasks", { due: "overdue" })), ["t2"]);
+  assert.deepEqual(ids(call("list_tasks", { due: "today" })), ["t3"]);
+  assert.deepEqual(ids(call("list_tasks", { due: "week" })).sort(), ["t3", "t5"]);
+});
+
+test("list_tasks searches title and notes case-insensitively", () => {
+  assert.deepEqual(ids(call("list_tasks", { search: "acme" })), ["t2"]);
+  assert.deepEqual(ids(call("list_tasks", { search: "BOOK" })), ["t5"]);
+});
+
+test("add_task uses defaults", () => {
+  const { ok, state, result } = call("add_task", { title: "Write report" });
+  assert.equal(ok, true);
+  const added = state.tasks.at(-1);
+  assert.deepEqual(added, { id: added.id, boardId: "b1", q: 1, title: "Write report", notes: "", date: "", time: "",
+    dur: 30, done: false, created: 1000 });
+  assert.equal(result.id, added.id);
+  assert.equal(result.matrix, "Personal");
+});
+
+test("add_task stores a deadline and options", () => {
+  const { state } = call("add_task", { title: "Send invoice", matrix: "Work", quadrant: 2, due_date: "2026-11-28",
+    due_time: "17:00", duration_minutes: 45, notes: "PDF" });
+  assert.deepEqual(state.tasks.at(-1), { id: state.tasks.at(-1).id, boardId: "b2", q: 2, title: "Send invoice",
+    notes: "PDF", date: "2026-11-28", time: "17:00", dur: 45, done: false, created: 1000 });
+});
+
+test("add_task ids are safe base-36", () => {
+  const result = runTool("add_task", { title: "x" }, { state: sampleState(), today: TODAY, newId: () => "abc123xyz", now: 1 });
+  assert.equal(result.result.id, "abc123xyz");
+});
+
+test("add_task rejects bad due_date", () => {
+  assert.equal(call("add_task", { title: "x", due_date: "2026-13-40" }).ok, false);
+  assert.equal(call("add_task", { title: "x", due_date: "2026-02-30" }).ok, false);
+  assert.equal(call("add_task", { title: "x", due_date: "tomorrow" }).ok, false);
+});
+
+test("add_task rejects bad due_time and time without date", () => {
+  assert.equal(call("add_task", { title: "x", due_date: TODAY, due_time: "25:00" }).ok, false);
+  const noDate = call("add_task", { title: "x", due_time: "10:00" });
+  assert.equal(noDate.ok, false);
+  assert.match(noDate.error, /due_date/);
+});
+
+test("add_task rejects empty title and bad quadrant", () => {
+  assert.equal(call("add_task", { title: "  " }).ok, false);
+  assert.match(call("add_task", { title: "x", quadrant: 5 }).error, /1.*4/);
+});
+
+test("update_task changes only given fields", () => {
+  const { state, result } = call("update_task", { id: "t3", title: "Call the bank", quadrant: 2 });
+  const t3 = state.tasks.find(t => t.id === "t3");
+  assert.equal(t3.title, "Call the bank");
+  assert.equal(t3.q, 2);
+  assert.equal(t3.date, TODAY);
+  assert.equal(t3.time, "09:00");
+  assert.equal(result.quadrant_name, "Schedule");
+});
+
+test("update_task clears a deadline with empty strings and moves matrix", () => {
+  const { state } = call("update_task", { id: "t3", due_date: "", due_time: "", matrix: "Personal" });
+  const t3 = state.tasks.find(t => t.id === "t3");
+  assert.deepEqual([t3.date, t3.time, t3.boardId], ["", "", "b1"]);
+});
+
+test("update_task rejects clearing the date while keeping a time", () => {
+  assert.equal(call("update_task", { id: "t3", due_date: "" }).ok, false);
+});
+
+test("update_task with unknown id is an error", () => {
+  const result = call("update_task", { id: "nope", title: "x" });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /nope/);
+});
+
+test("complete_task marks done and can reopen", () => {
+  assert.equal(call("complete_task", { id: "t1" }).state.tasks.find(t => t.id === "t1").done, true);
+  assert.equal(call("complete_task", { id: "t4", done: false }).state.tasks.find(t => t.id === "t4").done, false);
+});
+
+test("delete_task removes the task", () => {
+  const { state, result } = call("delete_task", { id: "t2" });
+  assert.equal(state.tasks.some(t => t.id === "t2"), false);
+  assert.deepEqual(result, { deleted: "t2", title: "Pay invoice" });
+});
+
+test("add_matrix and rename_matrix", () => {
+  const added = call("add_matrix", { name: "Home" });
+  assert.equal(added.state.boards.at(-1).name, "Home");
+  const renamed = call("rename_matrix", { matrix: "work", name: "Job" });
+  assert.equal(renamed.state.boards.find(b => b.id === "b2").name, "Job");
+  assert.equal(call("add_matrix", { name: " " }).ok, false);
+});
+
+test("matrix can be named by id", () => {
+  assert.deepEqual(ids(call("list_tasks", { matrix: "b2" })).sort(), ["t2", "t3"]);
+});
+
+test("resolveMatrix ambiguous", () => {
+  const state = sampleState();
+  state.boards.push({ id: "b3", name: "work" });
+  const result = call("add_task", { title: "x", matrix: "Work" }, state);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /b2/);
+  assert.match(result.error, /b3/);
+});
+
+test("resolveMatrix unknown", () => {
+  const result = call("list_tasks", { matrix: "Garden" });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Personal/);
+  assert.match(result.error, /Work/);
+});
+
+test("read tools return no state", () => {
+  assert.equal(call("list_tasks").state, undefined);
+  assert.equal(call("list_matrices").state, undefined);
+});
+
+test("unknown tool returns an error", () => {
+  assert.equal(call("drop_everything").ok, false);
+});
