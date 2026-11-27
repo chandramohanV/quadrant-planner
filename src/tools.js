@@ -1,7 +1,7 @@
 // MCP tools for Quadrant: their definitions, and pure functions that read or change the {boards, tasks} state.
 import { REMIND_CHANNELS, REMIND_BEFORE_MINUTES, DEFAULT_REMIND_BEFORE } from "./state.js";
 
-const QUADRANT_NAMES = { 1: "Do first", 2: "Schedule", 3: "Delegate", 4: "Eliminate" };
+export const QUADRANT_NAMES = { 1: "Do first", 2: "Schedule", 3: "Delegate", 4: "Eliminate" };
 // Same wording as the app's calendar export.
 const QUADRANT_SUBTITLES = { 1: "Urgent & important", 2: "Important, not urgent", 3: "Urgent, not important", 4: "Neither urgent nor important" };
 const GOOGLE_CALENDAR_URL = "https://calendar.google.com/calendar/render";
@@ -28,7 +28,7 @@ function isRealDate(value) {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-function addDays(isoDate, days) {
+export function addDays(isoDate, days) {
   const [year, month, day] = isoDate.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
