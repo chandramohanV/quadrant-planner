@@ -129,3 +129,13 @@ Real delivery to the iPhone and the inbox can only be confirmed by the owner.
 
 ## Left to the builder
 UI copy and styling, notification icon, log wording, the exact SQL for the scheduler queries.
+
+## Additions decided while building (2026-11-30)
+- **Exact reminder time.** Tasks gain `remindAt` (`"YYYY-MM-DDTHH:MM"` local, default `""`, migration `0004`). When
+  set it replaces the lead time and works without a deadline (text: "⏰ Reminder: <title> (…)"). Its `due_key` is
+  `at:<remindAt>`. The editor's "When" select gains "At a specific time…"; MCP gains `remind_at`.
+- **Quadrant defaults.** New tasks get reminders from their quadrant: Do first phone+email 1 h before, Schedule email
+  1 day before, Delegate email at the deadline, Eliminate none. Moving a task applies the new quadrant's defaults only
+  if its reminders still equal the old quadrant's defaults (`followQuadrant`, in `src/state.js` and mirrored in
+  `public/sync.js`). This replaces the earlier default of no reminder.
+- **Google.** Still the one-tap link; reminder emails now include it.

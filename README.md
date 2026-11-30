@@ -8,6 +8,7 @@ A fast, installable Eisenhower-matrix planner that works on desktop and mobile. 
 - **All tasks view**: every task in one list, grouped by quadrant or flat, with filters for matrix and status, search, and per-row quadrant switching.
 - **Google Calendar**: one tap opens a prefilled Google Calendar event (timed, or all-day if no time is set). `.ics` export works with Apple Calendar and Outlook.
 - Tap the active matrix chip (or right-click it) to rename, duplicate, clear completed tasks or delete it.
+- **Reminders** by phone notification and/or email, before the deadline or at an exact time. Defaults follow the quadrant (see [Reminders](#reminders)).
 - Due dates, overdue highlighting, notes, undo delete, JSON backup/import.
 - Installable PWA with dark mode.
 
@@ -20,6 +21,43 @@ Changes save automatically about half a second after you make them, and the head
 The first time you log in, any tasks left in that browser from the older local-only version are uploaded
 automatically. To move tasks from a different web address (for example `localhost`), use **⋯ → Export backup** there
 and **⋯ → Import backup** on the live site.
+
+## Reminders
+Each task can remind you by **📱 Phone** (a notification on every device where you turned them on) and/or **✉️ Email**.
+In the task editor, under **Remind me**, pick the channels and when:
+- **At the deadline**, **15 minutes**, **1 hour** or **1 day before**. These need a date; a date without a time counts as 09:00.
+- **At a specific time…**: any date and time, even for a task without a deadline.
+
+New tasks start with reminders based on their quadrant, and moving a task brings them along unless you changed them:
+
+| Quadrant | Reminds by | When |
+|---|---|---|
+| Do first | phone and email | 1 hour before |
+| Schedule | email | 1 day before |
+| Delegate | email | at the deadline |
+| Eliminate | none | |
+
+The Worker checks every 5 minutes, so a reminder can arrive up to 5 minutes late. A reminder missed during an outage
+is still sent up to 24 hours later. Changing the deadline or the reminder time sets it again; done tasks never remind.
+Times use the `TIME_ZONE` variable. Reminder emails include an **Add to Google Calendar** link; Google then alerts you
+with your calendar's default notification. Through MCP, `add_task` and `update_task` take `remind_by`,
+`remind_before` and `remind_at`.
+
+**Turn on phone notifications** on each device: **⋯ → 🔔 Reminders & notifications → Turn on**, then **Send test**.
+On iPhone (iOS 16.4 or later), first open the site in Safari, tap **Share → Add to Home Screen**, and open Quadrant
+from the home screen; notifications only work there.
+
+**Set up email** (once): create a free [Resend](https://resend.com) account, create an API key, then:
+```bash
+npx wrangler secret put RESEND_API_KEY      # paste the key
+npx wrangler secret put REMINDER_EMAIL      # the email address of your Resend account
+```
+Without a domain of your own, Resend only delivers to its account's own address, which is fine for one owner. Until
+both secrets are set, email reminders are skipped and the app shows *Email isn't set up*.
+
+**Phone notification keys** (already done for this repo): `npm run vapid` prints a key pair. `VAPID_PUBLIC_KEY` goes in
+`wrangler.jsonc` and the private key is the secret `VAPID_PRIVATE_KEY` (and a line in `.dev.vars` for local runs).
+New keys make every device turn notifications on again.
 
 ## Use it from Claude Code or Gemini CLI (MCP)
 The Worker also serves an MCP server at `/mcp`, protected by the same password. It gives an AI assistant these tools:
@@ -52,7 +90,7 @@ files private. If you change `APP_PASSWORD`, update it in both places.
 
 ## Project layout
 - `public/`: the app (static files). `sync.js` talks to the API.
-- `src/`: the Worker. `worker.js` handles routing, `auth.js` checks the password, `state.js` handles validation and D1, `mcp.js` speaks the MCP protocol, and `tools.js` holds the MCP tools.
+- `src/`: the Worker. `worker.js` handles routing and the cron, `auth.js` checks the password, `state.js` handles validation and D1, `mcp.js` speaks the MCP protocol, and `tools.js` holds the MCP tools. For reminders: `reminders.js` decides what is due, `scheduler.js` runs it every 5 minutes, `notify.js` sends through `webpush.js` and `email.js`, `push-api.js` handles device subscriptions, and `reminder-store.js` keeps their D1 tables.
 - `migrations/`: the D1 schema.
 - `test/`: run with `npm test` (Node's built-in test runner, no install needed).
 
@@ -60,7 +98,12 @@ files private. If you change `APP_PASSWORD`, update it in both places.
 ```bash
 echo APP_PASSWORD=dev > .dev.vars
 npx wrangler d1 migrations apply quadrant-planner --local
-npx wrangler dev          # http://localhost:8787, password "dev"
+npx wrangler dev --test-scheduled   # http://localhost:8787, password "dev"
+```
+For phone notifications locally, add `VAPID_PRIVATE_KEY=...` (the private key matching `wrangler.jsonc`) to `.dev.vars`.
+To run the reminder check once without waiting for the cron:
+```bash
+curl -X POST -H "Content-Type: application/json" -d '{"cron":"*/5 * * * *"}' "http://127.0.0.1:8787/cdn-cgi/local/explorer/api/local/scheduled?worker=quadrant-planner"
 ```
 
 ## Deploy to Cloudflare
@@ -71,6 +114,7 @@ npx wrangler d1 create quadrant-planner        # put the printed database_id in 
 npx wrangler d1 migrations apply quadrant-planner --remote
 npx wrangler deploy
 npx wrangler secret put APP_PASSWORD           # type your password when asked
+npx wrangler secret put VAPID_PRIVATE_KEY      # the private key from npm run vapid
 ```
 To change the password later, run `npx wrangler secret put APP_PASSWORD` again. Each device then asks for the new one.
 
