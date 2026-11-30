@@ -279,3 +279,18 @@ test("client reminder defaults and followQuadrant match the server", async () =>
     for (const q of [2, 3, 4]) assert.deepEqual(plain(QuadrantSync.followQuadrant(t, q)), server.followQuadrant(t, q));
   }
 });
+
+test("requestJson sends the password and a JSON body", async () => {
+  const { sync, network } = setup(() => ({ status: 201, body: { ok: true } }));
+  assert.deepEqual(plain(await sync.requestJson("/api/push/subscribe", { method: "POST", body: { endpoint: "e" } })), { ok: true });
+  const [call] = network.calls;
+  assert.deepEqual([call.url, call.method, call.headers.Authorization, call.headers["Content-Type"], call.body],
+    ["/api/push/subscribe", "POST", "Bearer pw", "application/json", '{"endpoint":"e"}']);
+});
+
+test("requestJson throws the server's message, or Unauthorized on 401", async () => {
+  const failing = setup(() => ({ status: 503, body: { error: "Phone notifications aren't set up" } }));
+  await assert.rejects(failing.sync.requestJson("/api/push/test", { method: "POST" }), /aren't set up/);
+  const locked = setup(() => ({ status: 401, body: {} }));
+  await assert.rejects(locked.sync.requestJson("/api/push/key"), err => err instanceof locked.QuadrantSync.Unauthorized);
+});

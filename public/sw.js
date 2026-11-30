@@ -1,9 +1,28 @@
-// Offline cache for the app shell. API calls always go to the network so tasks are never served stale.
-const CACHE = "quadrant-v2";
+// Offline cache for the app shell, plus reminder notifications. API calls always go to the network so tasks are never served stale.
+const CACHE = "quadrant-v3";
 const ASSETS = ["./", "index.html", "sync.js", "manifest.webmanifest", "icon.svg"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x))))); self.clients.claim(); });
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || new URL(e.request.url).pathname.startsWith("/api/")) return;
   e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request)));
+});
+
+function readPush(data) {
+  try { return data.json(); } catch { return { title: "Quadrant", body: data ? data.text() : "" }; }
+}
+
+// Every push must show a notification: iOS withdraws the permission from sites that receive pushes silently.
+self.addEventListener("push", e => {
+  const { title, body, url } = readPush(e.data);
+  e.waitUntil(self.registration.showNotification(title || "Quadrant", { body: body || "", icon: "icon.svg", badge: "icon.svg", data: { url: url || "/" } }));
+});
+
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const target = new URL(e.notification.data?.url || "/", self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(windows => {
+    const open = windows.find(w => w.url.startsWith(self.location.origin));
+    return open ? open.focus() : self.clients.openWindow(target);
+  }));
 });

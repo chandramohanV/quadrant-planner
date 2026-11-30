@@ -88,6 +88,16 @@ const QuadrantSync = (() => {
       timer = setTimeout(push, ms);
     }
 
+    // An authorized JSON call to another API route; the server's error message becomes the thrown message.
+    async function requestJson(path, { method = "GET", body } = {}) {
+      const headers = { ...authHeaders(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) };
+      const res = await fetchFn(path, { method, headers, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body) });
+      if (res.status === 401) throw new Unauthorized("Wrong password");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Server answered ${res.status}`);
+      return data;
+    }
+
     async function fetchState() {
       const res = await fetchFn(API_STATE, { headers: authHeaders(), cache: "no-store" });
       if (res.status === 401) throw new Unauthorized("Wrong password");
@@ -164,6 +174,7 @@ const QuadrantSync = (() => {
       setPassword: value => storage.setItem(PASSWORD_KEY, value),
       clearPassword: () => storage.removeItem(PASSWORD_KEY),
       fetchState,
+      requestJson,
       schedulePush,
       setBaseline: ({ rev: loadedRev, boards, tasks }) => {
         rev = loadedRev;

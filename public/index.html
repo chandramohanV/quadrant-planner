@@ -118,6 +118,17 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
 .btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);margin-left:auto}
 .btn.gcal{background:#1a73e8;color:#fff;border-color:#1a73e8}
 .btn.danger{color:var(--q1)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:7px 12px;font-size:14px;font-weight:600;color:var(--muted)}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.remindwhen{display:flex;gap:8px}
+.remindwhen>*{flex:1;min-width:0}
+.hint{font-size:12.5px;color:var(--muted);margin-top:6px;line-height:1.4}
+.nsec{border-top:1px solid var(--line);padding:12px 0}
+.nsec h3{margin:0 0 4px;font-size:15px}
+.nsec p{margin:0;color:var(--muted);font-size:14px;line-height:1.45}
+.nsec .btns{margin-top:10px}
+.nsec .btn.primary{margin-left:0}
 .menu{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px;z-index:50;display:none;min-width:200px}
 .menu.open{display:block}
 .menu button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:9px 12px;border-radius:8px;font-size:14px}
@@ -195,14 +206,18 @@ const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(3
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
+// A task with its quadrant's reminder defaults; the fields passed in win.
+const newTask = fields => ({id:uid(), notes:"", date:"", time:"", dur:30, done:false, created:Date.now(), ...QuadrantSync.reminderDefaults(fields.q), ...fields});
+// Reminders the owner never changed follow the task to its new quadrant.
+const moveTask = (t, q) => Object.assign(t, QuadrantSync.followQuadrant(t, q));
 function defaultState(){
   const b1 = {id:uid(), name:"Personal"}, b2 = {id:uid(), name:"Work"};
   return { boards:[b1,b2], active:b1.id, view:"matrix", listBoard:"all", listStatus:"open", listSort:"due",
     tasks:[
-      {id:uid(), boardId:b1.id, q:1, title:"Pay electricity bill", notes:"", date:today(), time:"", dur:30, done:false, created:Date.now()},
-      {id:uid(), boardId:b1.id, q:2, title:"Plan weekly workouts", notes:"", date:"", time:"", dur:60, done:false, created:Date.now()},
-      {id:uid(), boardId:b2.id, q:2, title:"Draft Q1 roadmap", notes:"Tap a task to edit · drag between quadrants on desktop", date:"", time:"", dur:90, done:false, created:Date.now()},
-      {id:uid(), boardId:b2.id, q:3, title:"Reply to vendor emails", notes:"", date:"", time:"", dur:30, done:false, created:Date.now()},
+      newTask({boardId:b1.id, q:1, title:"Pay electricity bill", date:today()}),
+      newTask({boardId:b1.id, q:2, title:"Plan weekly workouts", dur:60}),
+      newTask({boardId:b2.id, q:2, title:"Draft Q1 roadmap", notes:"Tap a task to edit · drag between quadrants on desktop", dur:90}),
+      newTask({boardId:b2.id, q:3, title:"Reply to vendor emails"}),
     ]};
 }
 function today(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
@@ -279,6 +294,7 @@ async function loadFromServer(){
     remote.boards.length ? applyRemote(remote) : seedServer(remote);
     $("#login").hidden = true;
     render();
+    refreshPushInfo();
     if (remote.boards.length && readLegacy()) toast("This browser has tasks from the old version. Add them from the ⋯ menu.", 6000);
   } catch(err) {
     if (err instanceof QuadrantSync.Unauthorized){ sync.clearPassword(); showLogin("That password didn't work. Try again."); }
@@ -355,6 +371,106 @@ function downloadICS(list){
   a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
 }
 
+/* ---------- Reminders ---------- */
+const REMIND_CHANNELS = ["phone", "email"];
+const CHANNEL_LABELS = {phone:"📱 Phone", email:"✉️ Email"};
+const REMIND_BEFORE_LABELS = {0:"At the deadline", 15:"15 minutes before", 60:"1 hour before", 1440:"1 day before"};
+const REMIND_AT_OPTION = "at";
+const hasReminder = t => !t.done && t.remindBy.length > 0 && Boolean(t.remindAt || t.date);
+function fmtRemindAt(value){ return new Date(value).toLocaleString(undefined, {weekday:"short", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"}); }
+function reminderSummary(t){
+  if (!t.remindBy.length) return "No reminder.";
+  const how = t.remindBy.join(" and ");
+  if (t.remindAt) return `Reminds by ${how} on ${fmtRemindAt(t.remindAt)}.`;
+  if (!t.date) return `Set a date or pick a specific time to get reminded by ${how}.`;
+  const when = t.remindBefore === 0 ? "at the deadline" : `${REMIND_BEFORE_LABELS[t.remindBefore].toLowerCase()} the deadline`;
+  return `Reminds by ${how} ${when}${t.time ? "" : " (date-only tasks are due at 09:00)"}.`;
+}
+// The next whole hour on this device, as an <input type="datetime-local"> value.
+function nextWholeHour(){
+  const d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1);
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
+}
+const suggestedRemindAt = t => (t.date ? `${t.date}T${t.time || "09:00"}` : nextWholeHour());
+
+/* ---------- Phone notifications and reminder setup ---------- */
+let pushInfo = {publicKey:"", emailConfigured:false};  // what the server has set up
+let deviceNotificationsOn = false;                     // whether this browser has a push subscription
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+async function currentSubscription(){
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+async function refreshPushInfo(){
+  try { pushInfo = await sync.requestJson("/api/push/key"); } catch(e) { /* keep the last known setup */ }
+  try { deviceNotificationsOn = Boolean(await currentSubscription()); } catch(e) { deviceNotificationsOn = false; }
+}
+function reminderHint(t){
+  const notes = [reminderSummary(t)];
+  if (t.remindBy.includes("phone") && !deviceNotificationsOn) notes.push("Phone notifications are off on this device: turn them on in ⋯ → 🔔.");
+  if (t.remindBy.includes("email") && !pushInfo.emailConfigured) notes.push("Email isn't set up on the server yet.");
+  return notes.join(" ");
+}
+function base64UrlToBytes(text){
+  const binary = atob(text.replace(/-/g,"+").replace(/_/g,"/") + "===".slice((text.length+3)%4));
+  return Uint8Array.from(binary, c=>c.charCodeAt(0));
+}
+async function turnOnNotifications(){
+  if (await Notification.requestPermission() !== "granted") return toast("Notifications weren't allowed");
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:base64UrlToBytes(pushInfo.publicKey)});
+  await sync.requestJson("/api/push/subscribe", {method:"POST", body:sub.toJSON()});
+  deviceNotificationsOn = true;
+  toast("Notifications are on for this device");
+}
+async function turnOffNotifications(){
+  const sub = await currentSubscription();
+  if (sub){ await sync.requestJson("/api/push/subscribe", {method:"DELETE", body:{endpoint:sub.endpoint}}); await sub.unsubscribe(); }
+  deviceNotificationsOn = false;
+  toast("Notifications are off for this device");
+}
+async function sendTestNotification(){
+  const {delivered} = await sync.requestJson("/api/push/test", {method:"POST"});
+  toast(delivered ? `Test sent to ${delivered} device${delivered===1?"":"s"}` : "No device accepted the test. Turn notifications off and on again.", 4000);
+}
+function phoneStatus(){
+  if (!pushSupported()) return {actions:[], text: isIos() && !isStandalone()
+    ? "On iPhone, notifications only work in the home-screen app: tap Share → Add to Home Screen, open Quadrant from there, then come back here."
+    : "This browser can't show notifications."};
+  if (!pushInfo.publicKey) return {actions:[], text:"Phone notifications aren't set up on the server yet (the VAPID keys are missing)."};
+  if (Notification.permission==="denied") return {actions:[], text:"Notifications are blocked for this site. Allow them in the browser's site settings, then come back."};
+  if (deviceNotificationsOn) return {text:"On for this device.", actions:[{id:"nTest", label:"Send test", fn:sendTestNotification}, {id:"nOff", label:"Turn off", fn:turnOffNotifications}]};
+  return {text:"Off for this device.", actions:[{id:"nOn", label:"Turn on", primary:true, fn:turnOnNotifications}]};
+}
+function quadrantDefaultText(q){
+  const {remindBy, remindBefore} = QuadrantSync.reminderDefaults(q);
+  return remindBy.length ? `${Q[q].name}: ${remindBy.join(" and ")}, ${REMIND_BEFORE_LABELS[remindBefore].toLowerCase()}` : `${Q[q].name}: none`;
+}
+async function openNotifications(){
+  await refreshPushInfo();
+  const phone = phoneStatus();
+  const email = pushInfo.emailConfigured
+    ? "Set up: reminder emails go to the owner's address."
+    : "Not set up yet: add the RESEND_API_KEY and REMINDER_EMAIL secrets to the Worker (see the README).";
+  const defaults = [1,2,3,4].map(quadrantDefaultText).join(" · ");
+  $("#sheet").innerHTML = `<h2>🔔 Reminders &amp; notifications</h2>
+    <div class="nsec"><h3>📱 Phone notifications</h3><p>${esc(phone.text)}</p>
+      ${phone.actions.length ? `<div class="btns">${phone.actions.map(a=>`<button class="btn ${a.primary?"primary":""}" id="${a.id}">${esc(a.label)}</button>`).join("")}</div>` : ""}</div>
+    <div class="nsec"><h3>✉️ Email</h3><p>${esc(email)}</p></div>
+    <div class="nsec"><h3>📆 Google Calendar</h3><p>Each task's 📆 button adds it to Google Calendar, which alerts you with your calendar's default notification. Reminder emails include the same link.</p></div>
+    <div class="nsec"><h3>By quadrant</h3><p>New tasks start with these reminders, and moving a task brings them along unless you changed them: ${esc(defaults)}.</p></div>
+    <div class="btns"><button class="btn primary" id="nClose">Done</button></div>`;
+  phone.actions.forEach(a => { $("#"+a.id).onclick = async () => {
+    try { await a.fn(); } catch(err) { toast(err.message || "That didn't work", 4000); }
+    openNotifications();
+  }; });
+  $("#nClose").onclick = closeSheet;
+  openSheet();
+}
+
 /* ---------- Rendering ---------- */
 function metaTags(t, showBoard){
   const out = [];
@@ -365,6 +481,7 @@ function metaTags(t, showBoard){
     const label = t.date===today() ? "Today" : d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
     out.push(`<span class="tag ${late?"late":""}">📅 ${label}${t.time?" · "+esc(t.time):""}</span>`);
   }
+  if (hasReminder(t)) out.push(`<span class="tag" title="${esc(reminderSummary(t))}">🔔</span>`);
   if (t.notes) out.push(`<span class="tag">📝</span>`);
   return out.join("");
 }
@@ -452,7 +569,7 @@ function render(){
 /* ---------- Task editor ---------- */
 function openEditor(t){
   const isNew = !t;
-  t = t ? {...t} : {id:uid(), boardId: S.view==="list" && S.listBoard!=="all" ? S.listBoard : S.active, q:openEditor.q||1, title:"", notes:"", date:"", time:"", dur:30, done:false, created:Date.now()};
+  t = t ? {...t} : newTask({boardId: S.view==="list" && S.listBoard!=="all" ? S.listBoard : S.active, q:openEditor.q||1, title:""});
   openEditor.q = null;
   const sh = $("#sheet");
   sh.innerHTML = `<h2>${isNew?"New task":"Edit task"}</h2>
@@ -464,6 +581,14 @@ function openEditor(t){
       <div class="field"><label>Time</label><input id="fTime" type="time" value="${esc(t.time)}"></div>
       <div class="field"><label>Minutes</label><input id="fDur" type="number" min="5" step="5" value="${t.dur||30}"></div>
     </div>
+    <div class="field"><label>Remind me</label>
+      <div class="chips">${REMIND_CHANNELS.map(c=>`<button type="button" class="chip" data-ch="${c}">${CHANNEL_LABELS[c]}</button>`).join("")}</div>
+      <div class="remindwhen">
+        <select id="fWhen" aria-label="When to remind">${Object.entries(REMIND_BEFORE_LABELS).map(([m,label])=>`<option value="${m}">${label}</option>`).join("")}<option value="${REMIND_AT_OPTION}">At a specific time…</option></select>
+        <input id="fRemindAt" type="datetime-local" aria-label="Reminder time">
+      </div>
+      <div class="hint" id="fRemindHint"></div>
+    </div>
     <div class="field"><label>Notes</label><textarea id="fNotes" placeholder="Details, links…">${esc(t.notes)}</textarea></div>
     <div class="btns">
       <a class="btn gcal" id="fGcal" href="#" target="_blank" rel="noopener" style="text-decoration:none">📆 Google Calendar</a>
@@ -471,7 +596,30 @@ function openEditor(t){
       ${isNew?"":`<button class="btn danger" id="fDel">Delete</button>`}
       <button class="btn primary" id="fSave">${isNew?"Add task":"Save"}</button>
     </div>`;
-  sh.querySelectorAll(".qpick button").forEach(b=>b.onclick=()=>{ t.q=+b.dataset.q; sh.querySelectorAll(".qpick button").forEach(x=>x.classList.toggle("on",x===b)); });
+  const refreshReminder = () => {
+    const hasDate = Boolean($("#fDate").value), isOn = t.remindBy.length > 0;
+    sh.querySelectorAll(".chip").forEach(b=>b.classList.toggle("on", t.remindBy.includes(b.dataset.ch)));
+    const when = $("#fWhen"), at = $("#fRemindAt");
+    [...when.options].forEach(o=>{ if (o.value!==REMIND_AT_OPTION) o.disabled = !hasDate; });
+    when.value = t.remindAt ? REMIND_AT_OPTION : String(t.remindBefore);
+    when.disabled = !isOn;
+    at.hidden = !t.remindAt; at.disabled = !isOn; at.value = t.remindAt;
+    $("#fRemindHint").textContent = reminderHint({...t, date:$("#fDate").value, time:$("#fTime").value});
+  };
+  sh.querySelectorAll(".qpick button").forEach(b=>b.onclick=()=>{ moveTask(t, +b.dataset.q); sh.querySelectorAll(".qpick button").forEach(x=>x.classList.toggle("on",x===b)); refreshReminder(); });
+  sh.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{
+    const ch = b.dataset.ch, on = t.remindBy.includes(ch);
+    t.remindBy = REMIND_CHANNELS.filter(c => c===ch ? !on : t.remindBy.includes(c));
+    refreshReminder();
+  });
+  $("#fWhen").onchange = e => {
+    if (e.target.value===REMIND_AT_OPTION) t.remindAt = suggestedRemindAt({...t, date:$("#fDate").value, time:$("#fTime").value});
+    else { t.remindBefore = +e.target.value; t.remindAt = ""; }
+    refreshReminder();
+  };
+  $("#fRemindAt").onchange = e => { t.remindAt = e.target.value; refreshReminder(); };
+  ["#fDate","#fTime"].forEach(id => $(id).addEventListener("input", refreshReminder));
+  refreshReminder();
   const collect = () => { t.title=$("#fTitle").value.trim(); t.boardId=$("#fBoard").value; t.date=$("#fDate").value; t.time=$("#fTime").value; t.dur=Math.round(+$("#fDur").value)||30; t.notes=$("#fNotes").value.trim(); return t; };
   const commit = () => {
     collect(); if (!t.title){ $("#fTitle").focus(); toast("Give the task a name"); return false; }
@@ -534,7 +682,7 @@ function closeMenu(){ $("#menu").classList.remove("open"); }
 document.addEventListener("click", e=>{ if (!e.target.closest("#menu") && !e.target.closest("[data-act=menu]") && !e.target.closest("#moreBtn") && !e.target.closest("[data-board]")) closeMenu(); });
 
 function taskMenu(anchor, t){
-  const moves = [1,2,3,4].filter(n=>n!==t.q).map(n=>({label:`→ Q${n} · ${Q[n].name}`, color:Q[n].c, fn:()=>{t.q=n; render(); toast(`Moved to ${Q[n].name}`);} }));
+  const moves = [1,2,3,4].filter(n=>n!==t.q).map(n=>({label:`→ Q${n} · ${Q[n].name}`, color:Q[n].c, fn:()=>{moveTask(t, n); render(); toast(`Moved to ${Q[n].name}`);} }));
   const others = S.boards.filter(b=>b.id!==t.boardId).map(b=>({label:`Move to “${esc(b.name)}”`, fn:()=>{t.boardId=b.id; render(); toast(`Moved to ${b.name}`);} }));
   openMenu(anchor, [
     {label:"✏️ Edit", fn:()=>openEditor(t)},
@@ -561,6 +709,8 @@ $("#vMatrix").onclick = () => { S.view="matrix"; render(); };
 $("#vList").onclick = () => { S.view="list"; render(); };
 $("#fab").onclick = () => openEditor();
 $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
+  {label:"🔔 Reminders & notifications", fn:openNotifications},
+  "-",
   {label:"⬇ Export backup (.json)", fn:()=>{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:"application/json"})); a.download="quadrant-backup-"+today()+".json"; a.click(); }},
   {label:"⬆ Import backup", fn:()=>$("#importFile").click()},
   ...(readLegacy() ? [{label:"⬆ Add tasks from the old version (this browser)", fn:mergeLegacy}] : []),
@@ -591,7 +741,7 @@ $("#main").addEventListener("click", e=>{
   const el = e.target.closest("[data-id]"); if (!el) return;
   const t = task(el.dataset.id);
   const mv = e.target.closest("[data-move]");
-  if (mv){ t.q=+mv.dataset.move; render(); return; }
+  if (mv){ moveTask(t, +mv.dataset.move); render(); return; }
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (act==="toggle"){ t.done=!t.done; render(); if (t.done) toast("Nice — done ✓"); }
   else if (act==="edit") openEditor(t);
@@ -601,7 +751,7 @@ $("#main").addEventListener("click", e=>{
 $("#main").addEventListener("submit", e=>{
   e.preventDefault();
   const f = e.target.closest(".qadd"); const inp = f.querySelector("input"); const title = inp.value.trim(); if (!title) return;
-  S.tasks.push({id:uid(), boardId:S.active, q:+f.dataset.q, title, notes:"", date:"", time:"", dur:30, done:false, created:Date.now()});
+  S.tasks.push(newTask({boardId:S.active, q:+f.dataset.q, title}));
   render(); const again = document.querySelector(`.qadd[data-q="${f.dataset.q}"] input`); again && again.focus();
 });
 $("#main").addEventListener("input", e=>{
@@ -618,7 +768,7 @@ let dragId = null;
 $("#main").addEventListener("dragstart", e=>{ const c=e.target.closest(".card"); if (!c) return; dragId=c.dataset.id; c.classList.add("dragging"); e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain", dragId); });
 $("#main").addEventListener("dragend", e=>{ e.target.closest?.(".card")?.classList.remove("dragging"); document.querySelectorAll(".quad.over").forEach(q=>q.classList.remove("over")); });
 $("#main").addEventListener("dragover", e=>{ const q=e.target.closest(".quad"); if (!q||!dragId) return; e.preventDefault(); document.querySelectorAll(".quad.over").forEach(x=>x!==q&&x.classList.remove("over")); q.classList.add("over"); });
-$("#main").addEventListener("drop", e=>{ const q=e.target.closest(".quad"); if (!q||!dragId) return; e.preventDefault(); const t=task(dragId); const n=+q.dataset.q; if (t && t.q!==n){ t.q=n; toast(`Moved to ${Q[n].name}`); } dragId=null; render(); });
+$("#main").addEventListener("drop", e=>{ const q=e.target.closest(".quad"); if (!q||!dragId) return; e.preventDefault(); const t=task(dragId); const n=+q.dataset.q; if (t && t.q!==n){ moveTask(t, n); toast(`Moved to ${Q[n].name}`); } dragId=null; render(); });
 
 /* Touch: long-press a card to open the move menu */
 let lp;
@@ -626,7 +776,9 @@ $("#main").addEventListener("touchstart", e=>{ const c=e.target.closest(".card")
 ["touchend","touchmove","touchcancel"].forEach(ev=>$("#main").addEventListener(ev, ()=>clearTimeout(lp), {passive:true}));
 
 sync.password() ? loadFromServer() : showLogin("Enter your password to open your tasks.");
-if ("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
+// localhost counts as secure, so notifications can be tried with `wrangler dev`.
+const isSecureOrigin = location.protocol==="https:" || ["localhost","127.0.0.1"].includes(location.hostname);
+if ("serviceWorker" in navigator && isSecureOrigin) navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>
 </html>
