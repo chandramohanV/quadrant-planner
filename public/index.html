@@ -104,7 +104,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
 .sheet{background:var(--panel);width:100%;max-width:520px;border-radius:20px;padding:20px;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.3)}
 .sheet h2{margin:0 0 14px;font-size:18px}
 .field{margin-bottom:12px}
-.field label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:5px;text-transform:uppercase;letter-spacing:.05em}
+.field label{display:block;font-size:13px;font-weight:650;color:var(--muted);margin-bottom:6px}
 .field input,.field textarea,.field select{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:15px}
 .field textarea{min-height:70px;resize:vertical}
 .grid3{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.1fr) minmax(0,.8fr);gap:8px}
@@ -128,11 +128,25 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:7px 12px;font-size:14px;font-weight:600;color:var(--muted)}
 .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+/* The reminder block wears its quadrant's color: priority decides how and when you're reminded. */
+.remind{background:var(--qs);border-left:3px solid var(--qc);border-radius:12px;padding:12px 12px 10px;transition:background .2s,border-color .2s}
+.remind label{color:var(--ink)}
+.remind .chip{background:var(--panel)}
+.remind .chip.on{background:var(--qc);border-color:var(--qc);color:#fff}
+.remind select,.remind input{background:var(--panel)}
+.rsum{margin:8px 0 0;font-size:13.5px;line-height:1.4}
+.rwarn{margin:4px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--muted);line-height:1.4}
+.rwarn li::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--q3);margin-right:7px;vertical-align:1px}
+.qlegend{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+.qlegend li{display:grid;grid-template-columns:24px 1fr;column-gap:10px;align-items:center;font-size:14px}
+.qlegend .qbadge{width:24px;height:24px;border-radius:7px;font-size:12px;grid-row:span 2}
+.qlegend b{font-weight:650}
+.qlegend .qdesc{color:var(--muted);font-size:13px}
+@media (prefers-reduced-motion:reduce){ .remind{transition:none} }
 .remindwhen{display:flex;gap:8px}
 .remindwhen>*{flex:1;min-width:0}
-.hint{font-size:12.5px;color:var(--muted);margin-top:6px;line-height:1.4}
 .nsec{border-top:1px solid var(--line);padding:12px 0}
-.nsec h3{margin:0 0 4px;font-size:15px}
+.nsec h3{margin:0 0 4px;font-size:15px;font-weight:700}
 .nsec p{margin:0;color:var(--muted);font-size:14px;line-height:1.45}
 .nsec .btns{margin-top:10px}
 .nsec .btn.primary{margin-left:0}
@@ -415,11 +429,12 @@ async function refreshPushInfo(){
   try { pushInfo = await sync.requestJson("/api/push/key"); } catch(e) { /* keep the last known setup */ }
   try { deviceNotificationsOn = Boolean(await currentSubscription()); } catch(e) { deviceNotificationsOn = false; }
 }
-function reminderHint(t){
-  const notes = [reminderSummary(t)];
-  if (t.remindBy.includes("phone") && !deviceNotificationsOn) notes.push("Phone notifications are off on this device: turn them on in ⋯ → 🔔.");
-  if (t.remindBy.includes("email") && !pushInfo.emailConfigured) notes.push("Email isn't set up on the server yet.");
-  return notes.join(" ");
+// What still stands between the chosen channels and a delivered reminder.
+function reminderWarnings(t){
+  const warnings = [];
+  if (t.remindBy.includes("phone") && !deviceNotificationsOn) warnings.push("Phone notifications are off on this device. Turn them on in ⋯ → Reminders & notifications.");
+  if (t.remindBy.includes("email") && !pushInfo.emailConfigured) warnings.push("Email reminders aren't set up yet.");
+  return warnings;
 }
 function base64UrlToBytes(text){
   const binary = atob(text.replace(/-/g,"+").replace(/_/g,"/") + "===".slice((text.length+3)%4));
@@ -454,21 +469,23 @@ function phoneStatus(){
 }
 function quadrantDefaultText(q){
   const {remindBy, remindBefore} = QuadrantSync.reminderDefaults(q);
-  return remindBy.length ? `${Q[q].name}: ${remindBy.join(" and ")}, ${REMIND_BEFORE_LABELS[remindBefore].toLowerCase()}` : `${Q[q].name}: none`;
+  if (!remindBy.length) return "No reminder";
+  const how = remindBy.join(" and ");
+  return `${how[0].toUpperCase()}${how.slice(1)}, ${REMIND_BEFORE_LABELS[remindBefore].toLowerCase()}`;
 }
+const quadrantLegend = () => `<ul class="qlegend">${[1,2,3,4].map(q => `<li style="--qc:${Q[q].c}"><span class="qbadge">${q}</span><b>${Q[q].name}</b><span class="qdesc">${esc(quadrantDefaultText(q))}</span></li>`).join("")}</ul>`;
 async function openNotifications(){
   await refreshPushInfo();
   const phone = phoneStatus();
   const email = pushInfo.emailConfigured
-    ? "Set up: reminder emails go to the owner's address."
-    : "Not set up yet: add the RESEND_API_KEY and REMINDER_EMAIL secrets to the Worker (see the README).";
-  const defaults = [1,2,3,4].map(quadrantDefaultText).join(" · ");
-  $("#sheet").innerHTML = `<h2>🔔 Reminders &amp; notifications</h2>
-    <div class="nsec"><h3>📱 Phone notifications</h3><p>${esc(phone.text)}</p>
+    ? "Reminder emails go to the owner's address."
+    : "Not set up yet. Add the RESEND_API_KEY and REMINDER_EMAIL secrets to the Worker, as the README describes.";
+  $("#sheet").innerHTML = `<h2>Reminders &amp; notifications</h2>
+    <div class="nsec"><h3>Phone notifications</h3><p>${esc(phone.text)}</p>
       ${phone.actions.length ? `<div class="btns">${phone.actions.map(a=>`<button class="btn ${a.primary?"primary":""}" id="${a.id}">${esc(a.label)}</button>`).join("")}</div>` : ""}</div>
-    <div class="nsec"><h3>✉️ Email</h3><p>${esc(email)}</p></div>
-    <div class="nsec"><h3>📆 Google Calendar</h3><p>Each task's 📆 button adds it to Google Calendar, which alerts you with your calendar's default notification. Reminder emails include the same link.</p></div>
-    <div class="nsec"><h3>By quadrant</h3><p>New tasks start with these reminders, and moving a task brings them along unless you changed them: ${esc(defaults)}.</p></div>
+    <div class="nsec"><h3>Email</h3><p>${esc(email)}</p></div>
+    <div class="nsec"><h3>Google Calendar</h3><p>The 📆 button on a task adds it to Google Calendar, which alerts you with your calendar's default notification. Reminder emails include the same link.</p></div>
+    <div class="nsec"><h3>Reminders for new tasks</h3><p>Each quadrant starts tasks with its own reminder. Moving a task brings the new quadrant's reminder unless you changed it.</p>${quadrantLegend()}</div>
     <div class="btns"><button class="btn primary" id="nClose">Done</button></div>`;
   phone.actions.forEach(a => { $("#"+a.id).onclick = async () => {
     try { await a.fn(); } catch(err) { toast(err.message || "That didn't work", 4000); }
@@ -588,13 +605,13 @@ function openEditor(t){
       <div class="field"><label>Time</label><input id="fTime" type="time" value="${esc(t.time)}"></div>
       <div class="field"><label>Minutes</label><input id="fDur" type="number" min="5" step="5" value="${t.dur||30}"></div>
     </div>
-    <div class="field"><label>Remind me</label>
+    <div class="field remind" id="fRemind"><label>Remind me</label>
       <div class="chips">${REMIND_CHANNELS.map(c=>`<button type="button" class="chip" data-ch="${c}">${CHANNEL_LABELS[c]}</button>`).join("")}</div>
       <div class="remindwhen">
         <select id="fWhen" aria-label="When to remind">${Object.entries(REMIND_BEFORE_LABELS).map(([m,label])=>`<option value="${m}">${label}</option>`).join("")}<option value="${REMIND_AT_OPTION}">At a specific time…</option></select>
         <input id="fRemindAt" type="datetime-local" aria-label="Reminder time">
       </div>
-      <div class="hint" id="fRemindHint"></div>
+      <div id="fRemindHint" aria-live="polite"></div>
     </div>
     <div class="field"><label>Notes</label><textarea id="fNotes" placeholder="Details, links…">${esc(t.notes)}</textarea></div>
     <div class="btns">
@@ -610,7 +627,10 @@ function openEditor(t){
     [...when.options].forEach(o=>{ if (o.value!==REMIND_AT_OPTION) o.disabled = !hasDate; });
     when.value = t.remindAt ? REMIND_AT_OPTION : String(t.remindBefore);
     at.hidden = !t.remindAt; at.value = t.remindAt;
-    $("#fRemindHint").textContent = reminderHint({...t, date:$("#fDate").value, time:$("#fTime").value});
+    const current = {...t, date:$("#fDate").value, time:$("#fTime").value};
+    $("#fRemind").style.cssText = `--qc:${Q[t.q].c};--qs:${Q[t.q].s}`;
+    $("#fRemindHint").innerHTML = `<p class="rsum">${esc(reminderSummary(current))}</p>`
+      + `<ul class="rwarn">${reminderWarnings(current).map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`;
   };
   sh.querySelectorAll(".qpick button").forEach(b=>b.onclick=()=>{ moveTask(t, +b.dataset.q); sh.querySelectorAll(".qpick button").forEach(x=>x.classList.toggle("on",x===b)); refreshReminder(); });
   sh.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{
