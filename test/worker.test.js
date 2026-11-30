@@ -110,3 +110,23 @@ test("other methods on /api/state return 405", async () => {
   const res = await worker.fetch(api("/api/state", { method: "DELETE" }), envWith());
   assert.equal(res.status, 405);
 });
+
+test("push routes need the password", async () => {
+  const res = await worker.fetch(api("/api/push/key", { auth: null }), envWith());
+  assert.equal(res.status, 401);
+});
+
+test("push key route reports what is configured", async () => {
+  const env = { ...envWith(), VAPID_PUBLIC_KEY: "BPUB", VAPID_PRIVATE_KEY: '{"kty":"EC"}', RESEND_API_KEY: "re_1", REMINDER_EMAIL: "me@x.com" };
+  const res = await worker.fetch(api("/api/push/key"), env);
+  assert.deepEqual(await res.json(), { publicKey: "BPUB", emailConfigured: true });
+});
+
+test("worker exports scheduled, which runs reminders and prunes old bookkeeping", async () => {
+  const db = createFakeD1();
+  const waits = [];
+  await worker.scheduled({ scheduledTime: Date.parse("2026-11-28T15:00:00Z") }, envWith(db), { waitUntil: p => waits.push(p) });
+  assert.equal(waits.length, 1);
+  await waits[0];
+  assert.match(db.runs.at(-1).sql, /DELETE FROM reminders_sent/);
+});

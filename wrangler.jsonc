@@ -8,7 +8,12 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/mcp", "/.well-known/*"]
   },
-  "vars": { "TIME_ZONE": "Europe/Amsterdam" },
+  "vars": {
+    "TIME_ZONE": "Europe/Amsterdam",
+    "APP_URL": "https://quadrant-planner.component-marketplace.workers.dev",
+    "VAPID_PUBLIC_KEY": "BI3fHB-AWWtocV9xbZod8MdKyZGci57j_bfdBoNUDHsolcT58XE5B70JLfex6DMnFiNSpF08labbKsy905MuHb8"
+  },
+  "triggers": { "crons": ["*/5 * * * *"] },
   "d1_databases": [
     { "binding": "DB", "database_name": "quadrant-planner", "database_id": "3223cfeb-1e93-4226-b526-8f095d406542" }
   ]

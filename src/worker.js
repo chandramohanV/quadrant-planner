@@ -1,10 +1,16 @@
-// Worker entry point: /api/state and the /mcp server behind the password, everything else from static assets.
+// Worker entry point: /api/state, /api/push and the /mcp server behind the password, everything else from static
+// assets, and the cron that sends reminders.
 import { isAuthorized } from "./auth.js";
 import { validateState, loadState, saveState } from "./state.js";
 import { handleMcp } from "./mcp.js";
+import { json, error, readJsonBody } from "./http.js";
+import { handlePushApi } from "./push-api.js";
+import { createReminderStore } from "./reminder-store.js";
+import { createSenders, createPusher, vapidFromEnv, emailFromEnv } from "./notify.js";
+import { runReminders } from "./scheduler.js";
 
-const MAX_BODY_BYTES = 1024 * 1024;
 const STATE_PATH = "/api/state";
+const PUSH_PREFIX = "/api/push/";
 const MCP_PATH = "/mcp";
 const DEFAULT_TIME_ZONE = "UTC";
 const WELL_KNOWN_PREFIX = "/.well-known/";
@@ -12,20 +18,7 @@ const WELL_KNOWN_PREFIX = "/.well-known/";
 // Same base-36 shape as the app's uid(), so ids from either side look alike.
 const createId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const isProtected = pathname => pathname.startsWith("/api/") || pathname === MCP_PATH;
-
-const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
-const error = (status, message) => json({ error: message }, status);
-
-async function readJsonBody(request) {
-  if (Number(request.headers.get("Content-Length")) > MAX_BODY_BYTES) return { status: 413 };
-  const text = await request.text();
-  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return { status: 413 };
-  try {
-    return { body: JSON.parse(text) };
-  } catch {
-    return { status: 400 };
-  }
-}
+const timeZoneOf = env => env.TIME_ZONE ?? DEFAULT_TIME_ZONE;
 
 // The client sends the revision its edits are based on; anything else means it skipped loading first.
 function expectedRevision(request) {
@@ -49,17 +42,35 @@ async function putState(request, db) {
 function mcpDeps(env) {
   return {
     store: { load: () => loadState(env.DB), save: (state, rev) => saveState(env.DB, state, rev) },
-    timeZone: env.TIME_ZONE ?? DEFAULT_TIME_ZONE,
+    timeZone: timeZoneOf(env),
     now: () => new Date(),
     newId: createId,
   };
 }
 
+function pushDeps(env) {
+  const vapid = vapidFromEnv(env);
+  return {
+    store: createReminderStore(env.DB),
+    vapid,
+    emailConfigured: emailFromEnv(env) !== null,
+    push: vapid && createPusher(vapid, fetch),
+  };
+}
+
 async function handleApi(request, env, pathname) {
+  if (pathname.startsWith(PUSH_PREFIX)) return handlePushApi(request, pathname, pushDeps(env));
   if (pathname !== STATE_PATH) return error(404, "Not found");
   if (request.method === "GET") return json(await loadState(env.DB));
   if (request.method === "PUT") return putState(request, env.DB);
   return error(405, "Use GET or PUT");
+}
+
+function sendDueReminders(env, now) {
+  const store = createReminderStore(env.DB);
+  return runReminders({
+    store, senders: createSenders({ env, store, fetchFn: fetch }), now, timeZone: timeZoneOf(env), log: console.log,
+  });
 }
 
 export default {
@@ -71,5 +82,9 @@ export default {
     if (!(await isAuthorized(request, env.APP_PASSWORD))) return error(401, "Wrong or missing password");
     if (pathname === MCP_PATH) return handleMcp(request, mcpDeps(env));
     return handleApi(request, env, pathname);
+  },
+
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(sendDueReminders(env, controller.scheduledTime));
   },
 };
