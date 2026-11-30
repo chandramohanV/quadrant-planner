@@ -109,6 +109,13 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
 .field textarea{min-height:70px;resize:vertical}
 .grid3{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.1fr) minmax(0,.8fr);gap:8px}
 .grid3 input{min-width:0}
+/* iOS Safari gives date/time inputs a fixed intrinsic width and its own look, so they overflow their grid cell. */
+.field input[type=date],.field input[type=time],.field input[type=datetime-local]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;min-height:44px;text-align:left}
+.field input::-webkit-date-and-time-value{text-align:left}
+.field input[hidden]{display:none}
+.sheet{position:relative}
+.sheet-close{position:sticky;top:0;float:right;margin:-8px -8px 0 8px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:20px;line-height:1;display:grid;place-items:center;z-index:1}
+.sheet-close:hover{color:var(--ink)}
 .qpick{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .qpick button{border:2px solid transparent;background:var(--qs);color:var(--ink);border-radius:10px;padding:9px;text-align:left;font-size:13px;font-weight:650}
 .qpick button small{display:block;font-weight:500;color:var(--muted);font-size:11.5px}
@@ -379,7 +386,7 @@ const REMIND_AT_OPTION = "at";
 const hasReminder = t => !t.done && t.remindBy.length > 0 && Boolean(t.remindAt || t.date);
 function fmtRemindAt(value){ return new Date(value).toLocaleString(undefined, {weekday:"short", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"}); }
 function reminderSummary(t){
-  if (!t.remindBy.length) return "No reminder.";
+  if (!t.remindBy.length) return t.remindAt || t.date ? "Pick 📱 Phone and/or ✉️ Email to get this reminder." : "No reminder.";
   const how = t.remindBy.join(" and ");
   if (t.remindAt) return `Reminds by ${how} on ${fmtRemindAt(t.remindAt)}.`;
   if (!t.date) return `Set a date or pick a specific time to get reminded by ${how}.`;
@@ -597,13 +604,12 @@ function openEditor(t){
       <button class="btn primary" id="fSave">${isNew?"Add task":"Save"}</button>
     </div>`;
   const refreshReminder = () => {
-    const hasDate = Boolean($("#fDate").value), isOn = t.remindBy.length > 0;
+    const hasDate = Boolean($("#fDate").value);
     sh.querySelectorAll(".chip").forEach(b=>b.classList.toggle("on", t.remindBy.includes(b.dataset.ch)));
     const when = $("#fWhen"), at = $("#fRemindAt");
     [...when.options].forEach(o=>{ if (o.value!==REMIND_AT_OPTION) o.disabled = !hasDate; });
     when.value = t.remindAt ? REMIND_AT_OPTION : String(t.remindBefore);
-    when.disabled = !isOn;
-    at.hidden = !t.remindAt; at.disabled = !isOn; at.value = t.remindAt;
+    at.hidden = !t.remindAt; at.value = t.remindAt;
     $("#fRemindHint").textContent = reminderHint({...t, date:$("#fDate").value, time:$("#fTime").value});
   };
   sh.querySelectorAll(".qpick button").forEach(b=>b.onclick=()=>{ moveTask(t, +b.dataset.q); sh.querySelectorAll(".qpick button").forEach(x=>x.classList.toggle("on",x===b)); refreshReminder(); });
@@ -663,7 +669,13 @@ function askConfirm(title, msg, okLabel){
     openSheet();
   });
 }
-function openSheet(){ $("#scrim").classList.add("open"); }
+// Every sheet gets a close button, whichever function filled it.
+function openSheet(){
+  const sheet = $("#sheet");
+  if (!sheet.querySelector(".sheet-close")) sheet.insertAdjacentHTML("afterbegin", `<button type="button" class="sheet-close" aria-label="Close">✕</button>`);
+  sheet.querySelector(".sheet-close").onclick = closeSheet;
+  $("#scrim").classList.add("open");
+}
 function closeSheet(){ $("#scrim").classList.remove("open"); }
 $("#scrim").addEventListener("mousedown", e=>{ if (e.target.id==="scrim") closeSheet(); });
 document.addEventListener("keydown", e=>{ if (e.key==="Escape"){ closeSheet(); closeMenu(); } });
