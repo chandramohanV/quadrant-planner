@@ -1,5 +1,5 @@
 // MCP tools for Quadrant: their definitions, and pure functions that read or change the {boards, tasks} state.
-import { REMIND_CHANNELS, REMIND_BEFORE_MINUTES, DEFAULT_REMIND_BEFORE } from "./state.js";
+import { REMIND_CHANNELS, REMIND_BEFORE_MINUTES, DEFAULT_REMIND_BEFORE, REMIND_AT_PATTERN, reminderDefaults, followQuadrant } from "./state.js";
 
 export const QUADRANT_NAMES = { 1: "Do first", 2: "Schedule", 3: "Delegate", 4: "Eliminate" };
 // Same wording as the app's calendar export.
@@ -65,6 +65,13 @@ function checkRemindBefore(value) {
   return value;
 }
 
+function checkRemindAt(value) {
+  if (value === "") return value;
+  const valid = typeof value === "string" && REMIND_AT_PATTERN.test(value) && isRealDate(value.slice(0, 10));
+  if (!valid) fail(`remind_at "${value}" must be a real local moment YYYY-MM-DDTHH:MM, or "" to clear it`);
+  return value;
+}
+
 function checkDeadline(date, time) {
   if (date !== "" && !isRealDate(date)) fail(`due_date "${date}" is not a real date in YYYY-MM-DD form`);
   if (time !== "" && !TIME_PATTERN.test(time)) fail(`due_time "${time}" must be HH:MM in 24-hour time`);
@@ -114,9 +121,18 @@ function taskView(task, boards, timeZone) {
   return {
     id: task.id, title: task.title, matrix, quadrant: task.q, quadrant_name: QUADRANT_NAMES[task.q],
     due_date: task.date, due_time: task.time, duration_minutes: task.dur, notes: task.notes, done: task.done,
-    remind_by: task.remindBy ?? [], remind_before: task.remindBefore ?? DEFAULT_REMIND_BEFORE,
+    remind_by: task.remindBy ?? [], remind_before: task.remindBefore ?? DEFAULT_REMIND_BEFORE, remind_at: task.remindAt ?? "",
     calendar_link: googleCalendarLink(task, matrix, timeZone),
   };
+}
+
+// Explicit reminder arguments override whatever the task (or its quadrant's defaults) had.
+function applyReminderArgs(reminders, args) {
+  const next = { ...reminders };
+  if (args.remind_by !== undefined) next.remindBy = checkRemindBy(args.remind_by);
+  if (args.remind_before !== undefined) next.remindBefore = checkRemindBefore(args.remind_before);
+  if (args.remind_at !== undefined) next.remindAt = checkRemindAt(args.remind_at);
+  return next;
 }
 
 const replaceTask = (state, updated) => ({ ...state, tasks: state.tasks.map(t => (t.id === updated.id ? updated : t)) });
@@ -156,13 +172,13 @@ function addTask(args, { state, newId, now, timeZone }) {
   const date = args.due_date ?? "";
   const time = args.due_time ?? "";
   checkDeadline(date, time);
+  const q = args.quadrant === undefined ? 1 : checkQuadrant(args.quadrant);
   const task = {
-    id: newId(), boardId: board.id, q: args.quadrant === undefined ? 1 : checkQuadrant(args.quadrant),
+    id: newId(), boardId: board.id, q,
     title: requireText(args.title, "title"), notes: typeof args.notes === "string" ? args.notes : "", date, time,
     dur: args.duration_minutes === undefined ? DEFAULT_MINUTES : checkMinutes(args.duration_minutes), done: false,
     created: now,
-    remindBy: args.remind_by === undefined ? [] : checkRemindBy(args.remind_by),
-    remindBefore: args.remind_before === undefined ? DEFAULT_REMIND_BEFORE : checkRemindBefore(args.remind_before),
+    ...applyReminderArgs(reminderDefaults(q), args),
   };
   const next = { ...state, tasks: [...state.tasks, task] };
   return { state: next, result: taskView(task, next.boards, timeZone) };
@@ -170,16 +186,14 @@ function addTask(args, { state, newId, now, timeZone }) {
 
 function updateTask(args, { state, timeZone }) {
   const current = findTask(state.tasks, args.id);
-  const updated = { ...current };
+  let updated = args.quadrant === undefined ? { ...current } : followQuadrant(current, checkQuadrant(args.quadrant));
   if (args.title !== undefined) updated.title = requireText(args.title, "title");
   if (args.matrix !== undefined) updated.boardId = resolveMatrix(state.boards, args.matrix).id;
-  if (args.quadrant !== undefined) updated.q = checkQuadrant(args.quadrant);
   if (args.due_date !== undefined) updated.date = args.due_date;
   if (args.due_time !== undefined) updated.time = args.due_time;
   if (args.duration_minutes !== undefined) updated.dur = checkMinutes(args.duration_minutes);
   if (args.notes !== undefined) updated.notes = String(args.notes);
-  if (args.remind_by !== undefined) updated.remindBy = checkRemindBy(args.remind_by);
-  if (args.remind_before !== undefined) updated.remindBefore = checkRemindBefore(args.remind_before);
+  updated = { ...updated, ...applyReminderArgs(updated, args) };
   checkDeadline(updated.date, updated.time);
   const next = replaceTask(state, updated);
   return { state: next, result: taskView(updated, next.boards, timeZone) };
@@ -214,9 +228,13 @@ const dueDate = { type: "string", description: "Deadline date YYYY-MM-DD in the 
 const dueTime = { type: "string", description: "Deadline time HH:MM (24h); needs due_date" };
 const schema = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const remindBy = { type: "array", items: { type: "string", enum: REMIND_CHANNELS },
-  description: "Reminder channels before the deadline: phone (push notification) and/or email. [] turns reminders off." };
+  description: "Reminder channels: phone (push notification) and/or email. [] turns reminders off. "
+    + "New tasks default by quadrant: 1 phone+email, 2 and 3 email, 4 none." };
 const remindBefore = { type: "integer", enum: REMIND_BEFORE_MINUTES,
-  description: "Minutes before the deadline to remind: 0 (at the deadline), 15, 60 (default) or 1440 (1 day). Date-only deadlines count as 09:00." };
+  description: "Minutes before the deadline to remind: 0 (at the deadline), 15, 60 or 1440 (1 day). Date-only deadlines count as 09:00. "
+    + "New tasks default by quadrant: 1 → 60, 2 → 1440, 3 → 0." };
+const remindAt = { type: "string",
+  description: "Remind at this exact local moment YYYY-MM-DDTHH:MM instead of before the deadline; works without a deadline. \"\" clears it." };
 
 const DEFINITIONS = [
   { name: "list_matrices", handler: listMatrices, description: "List matrices (task boards) with open and done counts.",
@@ -234,14 +252,14 @@ const DEFINITIONS = [
       title: { type: "string" }, matrix: { ...matrixRef, description: "Default: the first matrix" },
       quadrant: { ...quadrantField, description: "Default 1. " + quadrantField.description }, due_date: dueDate, due_time: dueTime,
       duration_minutes: { type: "integer", minimum: 1, maximum: MAX_MINUTES, description: "Default 30" }, notes: { type: "string" },
-      remind_by: remindBy, remind_before: remindBefore,
+      remind_by: remindBy, remind_before: remindBefore, remind_at: remindAt,
     }, ["title"]) },
   { name: "update_task", handler: updateTask, write: true,
-    description: "Change a task's fields. Pass \"\" for due_date or due_time to clear it.",
+    description: "Change a task's fields. Pass \"\" for due_date or due_time to clear it. Moving to another quadrant also moves reminders still on the old quadrant's defaults.",
     inputSchema: schema({
       id: { type: "string" }, title: { type: "string" }, matrix: matrixRef, quadrant: quadrantField, due_date: dueDate,
       due_time: dueTime, duration_minutes: { type: "integer", minimum: 1, maximum: MAX_MINUTES }, notes: { type: "string" },
-      remind_by: remindBy, remind_before: remindBefore,
+      remind_by: remindBy, remind_before: remindBefore, remind_at: remindAt,
     }, ["id"]) },
   { name: "complete_task", handler: completeTask, write: true, description: "Mark a task done, or open again with done=false.",
     inputSchema: schema({ id: { type: "string" }, done: { type: "boolean", description: "Default true" } }, ["id"]) },

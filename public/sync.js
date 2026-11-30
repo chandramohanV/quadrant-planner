@@ -1,14 +1,38 @@
-// Talks to the Quadrant API: password on this device, loading state, and debounced saving with retry.
+// Talks to the Quadrant API (password on this device, loading, debounced saving with retry) and holds the data
+// rules the server also enforces.
 const QuadrantSync = (() => {
   const API_STATE = "/api/state";
   const PASSWORD_KEY = "quadrant-password";
   const SAVE_DELAY_MS = 600;
   const RETRY_DELAY_MS = 5000;
   const DEFAULT_MINUTES = 30;
-  // Must match src/state.js.
+  // Must match src/state.js (test/sync.test.js checks the quadrant rules against it).
   const REMIND_CHANNELS = ["phone", "email"];
   const REMIND_BEFORE_MINUTES = [0, 15, 60, 1440];
   const DEFAULT_REMIND_BEFORE = 60;
+  const REMIND_AT_PATTERN = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/;
+  const QUADRANT_REMINDERS = {
+    1: { remindBy: ["phone", "email"], remindBefore: 60 },
+    2: { remindBy: ["email"], remindBefore: 1440 },
+    3: { remindBy: ["email"], remindBefore: 0 },
+    4: { remindBy: [], remindBefore: DEFAULT_REMIND_BEFORE },
+  };
+
+  function reminderDefaults(q) {
+    const { remindBy, remindBefore } = QUADRANT_REMINDERS[q];
+    return { remindBy: [...remindBy], remindBefore, remindAt: "" };
+  }
+
+  const hasQuadrantDefaults = task => {
+    const defaults = reminderDefaults(task.q);
+    return task.remindAt === "" && task.remindBefore === defaults.remindBefore
+      && task.remindBy.join() === defaults.remindBy.join();
+  };
+
+  // Reminders the owner never changed move with the task to its new quadrant; changed ones are kept.
+  function followQuadrant(task, q) {
+    return hasQuadrantDefaults(task) ? { ...task, q, ...reminderDefaults(q) } : { ...task, q };
+  }
 
   class Unauthorized extends Error {}
 
@@ -20,6 +44,7 @@ const QuadrantSync = (() => {
   const wholeNumber = (value, fallback) => (Number.isFinite(value) ? Math.round(value) : fallback);
   const remindChannels = value => (Array.isArray(value) ? REMIND_CHANNELS.filter(c => value.includes(c)) : []);
   const remindBefore = value => (REMIND_BEFORE_MINUTES.includes(value) ? value : DEFAULT_REMIND_BEFORE);
+  const remindAt = value => (typeof value === "string" && REMIND_AT_PATTERN.test(value) ? value : "");
 
   function uniqueById(items) {
     const seen = new Set();
@@ -36,6 +61,7 @@ const QuadrantSync = (() => {
       id: t.id, boardId: t.boardId, q: quadrant(t.q), title: text(t.title), notes: text(t.notes), date: text(t.date),
       time: text(t.time), dur: wholeNumber(t.dur, DEFAULT_MINUTES), done: t.done === true,
       created: wholeNumber(t.created, Date.now()), remindBy: remindChannels(t.remindBy), remindBefore: remindBefore(t.remindBefore),
+      remindAt: remindAt(t.remindAt),
     }));
     return { boards, tasks };
   }
@@ -149,5 +175,5 @@ const QuadrantSync = (() => {
     };
   }
 
-  return { createSync, normalizeData, Unauthorized };
+  return { createSync, normalizeData, reminderDefaults, followQuadrant, Unauthorized };
 })();

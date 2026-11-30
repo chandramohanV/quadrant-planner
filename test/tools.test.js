@@ -4,7 +4,7 @@ import { TOOLS, runTool, todayIn } from "../src/tools.js";
 
 const TODAY = "2026-11-27";
 const task = (over = {}) => ({ id: "t1", boardId: "b1", q: 2, title: "Plan roadmap", notes: "", date: "", time: "",
-  dur: 30, done: false, created: 1, ...over });
+  dur: 30, done: false, created: 1, remindBy: [], remindBefore: 60, remindAt: "", ...over });
 const sampleState = () => ({
   boards: [{ id: "b1", name: "Personal" }, { id: "b2", name: "Work" }],
   tasks: [
@@ -50,7 +50,7 @@ test("list_tasks output uses friendly names", () => {
   const { calendar_link: link, ...rest } = t3;
   assert.match(link, /^https:\/\/calendar\.google\.com\//);
   assert.deepEqual(rest, { id: "t3", title: "Call bank", matrix: "Work", quadrant: 1, quadrant_name: "Do first",
-    due_date: TODAY, due_time: "09:00", duration_minutes: 30, notes: "", done: false, remind_by: [], remind_before: 60 });
+    due_date: TODAY, due_time: "09:00", duration_minutes: 30, notes: "", done: false, remind_by: [], remind_before: 60, remind_at: "" });
 });
 
 test("list_tasks filters by matrix name, quadrant and status", () => {
@@ -76,7 +76,7 @@ test("add_task uses defaults", () => {
   assert.equal(ok, true);
   const added = state.tasks.at(-1);
   assert.deepEqual(added, { id: added.id, boardId: "b1", q: 1, title: "Write report", notes: "", date: "", time: "",
-    dur: 30, done: false, created: 1000, remindBy: [], remindBefore: 60 });
+    dur: 30, done: false, created: 1000, remindBy: ["phone", "email"], remindBefore: 60, remindAt: "" });
   assert.equal(result.id, added.id);
   assert.equal(result.matrix, "Personal");
 });
@@ -85,7 +85,7 @@ test("add_task stores a deadline and options", () => {
   const { state } = call("add_task", { title: "Send invoice", matrix: "Work", quadrant: 2, due_date: "2026-11-28",
     due_time: "17:00", duration_minutes: 45, notes: "PDF" });
   assert.deepEqual(state.tasks.at(-1), { id: state.tasks.at(-1).id, boardId: "b2", q: 2, title: "Send invoice",
-    notes: "PDF", date: "2026-11-28", time: "17:00", dur: 45, done: false, created: 1000, remindBy: [], remindBefore: 60 });
+    notes: "PDF", date: "2026-11-28", time: "17:00", dur: 45, done: false, created: 1000, remindBy: ["email"], remindBefore: 1440, remindAt: "" });
 });
 
 test("add_task ids are safe base-36", () => {
@@ -209,9 +209,40 @@ test("add_task stores remind_by and remind_before", () => {
   assert.deepEqual([result.remind_by, result.remind_before], [["phone", "email"], 1440]);
 });
 
-test("add_task defaults to no reminder", () => {
-  const { state } = call("add_task", { title: "x" });
-  assert.deepEqual([state.tasks.at(-1).remindBy, state.tasks.at(-1).remindBefore], [[], 60]);
+test("add_task defaults reminders to the quadrant", () => {
+  const reminders = quadrant => {
+    const added = call("add_task", { title: "x", quadrant }).state.tasks.at(-1);
+    return [added.remindBy, added.remindBefore];
+  };
+  assert.deepEqual(reminders(3), [["email"], 0]);
+  assert.deepEqual(reminders(4), [[], 60]);
+});
+
+test("add_task overrides one quadrant default and keeps the other", () => {
+  const added = call("add_task", { title: "x", quadrant: 1, remind_before: 1440 }).state.tasks.at(-1);
+  assert.deepEqual([added.remindBy, added.remindBefore], [["phone", "email"], 1440]);
+});
+
+test("add_task and update_task set and clear an exact reminder time", () => {
+  const { state, result } = call("add_task", { title: "x", remind_at: "2026-11-28T08:30" });
+  assert.deepEqual([state.tasks.at(-1).remindAt, result.remind_at], ["2026-11-28T08:30", "2026-11-28T08:30"]);
+  const id = state.tasks.at(-1).id;
+  const cleared = call("update_task", { id, remind_at: "" }, state);
+  assert.equal(cleared.state.tasks.at(-1).remindAt, "");
+});
+
+test("add_task rejects a malformed remind_at", () => {
+  assert.match(call("add_task", { title: "x", remind_at: "2026-02-30T08:00" }).error, /remind_at/);
+  assert.match(call("add_task", { title: "x", remind_at: "tomorrow 9am" }).error, /YYYY-MM-DDTHH:MM/);
+});
+
+test("update_task moving quadrant brings untouched reminders along", () => {
+  const added = call("add_task", { title: "x", quadrant: 1 }).state;
+  const id = added.tasks.at(-1).id;
+  const moved = call("update_task", { id, quadrant: 2 }, added).state.tasks.at(-1);
+  assert.deepEqual([moved.q, moved.remindBy, moved.remindBefore], [2, ["email"], 1440]);
+  const explicit = call("update_task", { id, quadrant: 2, remind_by: ["phone"] }, added).state.tasks.at(-1);
+  assert.deepEqual([explicit.remindBy, explicit.remindBefore], [["phone"], 1440]);
 });
 
 test("update_task changes reminders", () => {

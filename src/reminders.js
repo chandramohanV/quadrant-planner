@@ -1,5 +1,6 @@
-// Decides which reminders are due: deadlines in the owner's time zone, lead times, and once-per-deadline keys.
-import { QUADRANT_NAMES, todayIn, addDays } from "./tools.js";
+// Decides which reminders are due: a lead time before the deadline or an exact moment, in the owner's time zone,
+// each sent once per setting.
+import { QUADRANT_NAMES, todayIn, addDays, googleCalendarLink } from "./tools.js";
 
 const DATE_ONLY_TIME = "09:00";
 const MINUTE_MS = 60 * 1000;
@@ -23,6 +24,8 @@ export function zonedTimeToUtc(date, time, timeZone) {
   return wallClockAsUtc - zoneOffsetMs(firstGuess, timeZone);
 }
 
+const deadlineOf = (task, timeZone) => (task.date ? zonedTimeToUtc(task.date, task.time || DATE_ONLY_TIME, timeZone) : null);
+
 function whenText(task, now, timeZone) {
   const today = todayIn(timeZone, new Date(now));
   const day = task.date === today ? "today" : task.date === addDays(today, 1) ? "tomorrow" : `on ${task.date}`;
@@ -31,10 +34,30 @@ function whenText(task, now, timeZone) {
   return { sentence: `is due ${prefix}at ${task.time}`, short: `Due ${prefix}at ${task.time}` };
 }
 
-function reminderText(task, matrixName, isOverdue, now, timeZone) {
+function reminderText(task, matrixName, now, timeZone) {
   const where = `${matrixName} · ${QUADRANT_NAMES[task.q]}`;
-  const when = isOverdue ? { sentence: "is now overdue", short: "Overdue" } : whenText(task, now, timeZone);
-  return { text: `⏰ ${task.title} ${when.sentence} (${where})`, title: `⏰ ${task.title}`, body: `${when.short} · ${where}` };
+  const title = `⏰ ${task.title}`;
+  const deadline = deadlineOf(task, timeZone);
+  if (deadline === null) return { text: `⏰ Reminder: ${task.title} (${where})`, title, body: `Reminder · ${where}` };
+  const when = now > deadline ? { sentence: "is now overdue", short: "Overdue" } : whenText(task, now, timeZone);
+  return { text: `⏰ ${task.title} ${when.sentence} (${where})`, title, body: `${when.short} · ${where}` };
+}
+
+// When the reminder fires, until when a missed one may still go out, and the key that marks it as sent.
+// An exact moment wins over the lead time; changing either gives a new key, which re-arms the reminder.
+function scheduleOf(task, timeZone) {
+  if (task.remindAt) {
+    const [date, time] = task.remindAt.split("T");
+    const fireAt = zonedTimeToUtc(date, time, timeZone);
+    return { fireAt, lastChance: fireAt + CATCH_UP_MS, dueKey: `at:${task.remindAt}` };
+  }
+  if (!task.date) return null;
+  const deadline = deadlineOf(task, timeZone);
+  return {
+    fireAt: deadline - task.remindBefore * MINUTE_MS,
+    lastChance: deadline + CATCH_UP_MS,
+    dueKey: `${task.date}T${task.time || DATE_ONLY_TIME}/${task.remindBefore}`,
+  };
 }
 
 export const sentKey = (taskId, channel, dueKey) => `${taskId}|${channel}|${dueKey}`;
@@ -43,15 +66,15 @@ export function dueReminders(state, sentKeys, now, timeZone) {
   const boardNames = new Map(state.boards.map(b => [b.id, b.name]));
   const reminders = [];
   for (const task of state.tasks) {
-    if (task.done || !task.date || !task.remindBy?.length) continue;
-    const time = task.time || DATE_ONLY_TIME;
-    const deadline = zonedTimeToUtc(task.date, time, timeZone);
-    const fireAt = deadline - task.remindBefore * MINUTE_MS;
-    if (now < fireAt || now > deadline + CATCH_UP_MS) continue;
-    const dueKey = `${task.date}T${time}/${task.remindBefore}`;
-    const message = reminderText(task, boardNames.get(task.boardId) ?? "", now > deadline, now, timeZone);
+    if (task.done || !task.remindBy?.length) continue;
+    const schedule = scheduleOf(task, timeZone);
+    if (!schedule || now < schedule.fireAt || now > schedule.lastChance) continue;
+    const matrixName = boardNames.get(task.boardId) ?? "";
+    const message = { ...reminderText(task, matrixName, now, timeZone), calendarLink: googleCalendarLink(task, matrixName, timeZone) };
     for (const channel of task.remindBy) {
-      if (!sentKeys.has(sentKey(task.id, channel, dueKey))) reminders.push({ taskId: task.id, channel, dueKey, ...message });
+      if (!sentKeys.has(sentKey(task.id, channel, schedule.dueKey))) {
+        reminders.push({ taskId: task.id, channel, dueKey: schedule.dueKey, ...message });
+      }
     }
   }
   return reminders;

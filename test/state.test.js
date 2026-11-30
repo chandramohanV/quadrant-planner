@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateState, loadState, saveState } from "../src/state.js";
+import { validateState, loadState, saveState, reminderDefaults, followQuadrant } from "../src/state.js";
 import { createFakeD1 } from "./fake-d1.js";
 
 const validTask = (over = {}) => ({ id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "2026-11-27",
   time: "09:00", dur: 30, done: false, created: 1764000000000, ...over });
 const validState = (over = {}) => ({ boards: [{ id: "b1", name: "Personal" }], tasks: [validTask()], ...over });
 
-const withReminderDefaults = state => ({ ...state, tasks: state.tasks.map(t => ({ remindBy: [], remindBefore: 60, ...t })) });
+const withReminderDefaults = state => ({ ...state, tasks: state.tasks.map(t => ({ remindBy: [], remindBefore: 60, remindAt: "", ...t })) });
 
 test("validateState accepts a valid state", () => {
   assert.deepEqual(validateState(validState()), { ok: true, state: withReminderDefaults(validState()) });
@@ -68,7 +68,7 @@ test("saveState replaces all rows in one batch and bumps the revision", async ()
   assert.match(second.sql, /^DELETE FROM boards/);
   assert.equal(inserts.length, 3);
   assert.deepEqual(inserts[1].args, ["b2", "W", 1]);
-  assert.deepEqual(inserts[2].args, ["t1", "b1", 2, "Plan", "", "2026-11-27", "09:00", 30, 0, 1764000000000, 0, "", 60]);
+  assert.deepEqual(inserts[2].args, ["t1", "b1", 2, "Plan", "", "2026-11-27", "09:00", 30, 0, 1764000000000, 0, "", 60, ""]);
 });
 
 test("saveState refuses a stale revision and writes nothing", async () => {
@@ -109,8 +109,8 @@ test("saveState writes remind columns", async () => {
   const { state } = validateState(validState({ tasks: [validTask({ remindBy: ["phone", "email"], remindBefore: 1440 })] }));
   await saveState(db, state, 0);
   const insertTask = db.batches[0].at(-1);
-  assert.match(insertTask.sql, /remind_by, remind_before/);
-  assert.deepEqual(insertTask.args.slice(-2), ["phone,email", 1440]);
+  assert.match(insertTask.sql, /remind_by, remind_before, remind_at/);
+  assert.deepEqual(insertTask.args.slice(-3), ["phone,email", 1440, ""]);
 });
 
 test("loadState maps remind columns", async () => {
@@ -122,4 +122,43 @@ test("loadState maps remind columns", async () => {
   });
   const { tasks } = await loadState(db);
   assert.deepEqual([tasks[0].remindBy, tasks[0].remindBefore, tasks[1].remindBy], [["email"], 15, []]);
+});
+
+test("validateState keeps a valid remindAt and defaults it to empty", () => {
+  const result = validateState(validState({ tasks: [validTask({ remindAt: "2026-11-27T08:30" }), validTask({ id: "t2" })] }));
+  assert.deepEqual(result.state.tasks.map(t => t.remindAt), ["2026-11-27T08:30", ""]);
+});
+
+test("validateState rejects a malformed remindAt", () => {
+  for (const remindAt of ["2026-11-27 08:30", "2026-11-27T25:00", "tomorrow", 5]) {
+    assert.equal(validateState(validState({ tasks: [validTask({ remindAt })] })).ok, false, String(remindAt));
+  }
+});
+
+test("loadState maps the remind_at column", async () => {
+  const db = createFakeD1({
+    boards: [{ id: "b1", name: "Personal", position: 0 }],
+    tasks: [{ id: "t1", board_id: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: 0, created: 1,
+      position: 0, remind_by: "phone", remind_before: 60, remind_at: "2026-11-27T08:30" }],
+  });
+  assert.equal((await loadState(db)).tasks[0].remindAt, "2026-11-27T08:30");
+});
+
+test("reminderDefaults follow the quadrant's priority", () => {
+  assert.deepEqual(reminderDefaults(1), { remindBy: ["phone", "email"], remindBefore: 60, remindAt: "" });
+  assert.deepEqual(reminderDefaults(2), { remindBy: ["email"], remindBefore: 1440, remindAt: "" });
+  assert.deepEqual(reminderDefaults(3), { remindBy: ["email"], remindBefore: 0, remindAt: "" });
+  assert.deepEqual(reminderDefaults(4), { remindBy: [], remindBefore: 60, remindAt: "" });
+});
+
+test("followQuadrant moves untouched reminders to the new quadrant's defaults", () => {
+  const moved = followQuadrant(validTask({ q: 1, ...reminderDefaults(1) }), 2);
+  assert.deepEqual([moved.q, moved.remindBy, moved.remindBefore], [2, ["email"], 1440]);
+});
+
+test("followQuadrant keeps reminders the owner changed", () => {
+  const custom = validTask({ q: 1, remindBy: ["email"], remindBefore: 15, remindAt: "" });
+  assert.deepEqual(followQuadrant(custom, 3), { ...custom, q: 3 });
+  const exact = validTask({ q: 1, ...reminderDefaults(1), remindAt: "2026-11-27T08:30" });
+  assert.deepEqual(followQuadrant(exact, 4), { ...exact, q: 4 });
 });

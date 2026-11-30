@@ -62,7 +62,7 @@ test("normalizeData fills missing task fields and rounds minutes", () => {
   const { QuadrantSync } = setup();
   const result = QuadrantSync.normalizeData({ boards: [board], tasks: [{ id: "t1", boardId: "b1", title: "Old", dur: 7.6 }] });
   assert.deepEqual(plain({ ...result.tasks[0], created: 0 }), { id: "t1", boardId: "b1", q: 1, title: "Old", notes: "", date: "",
-    time: "", dur: 8, done: false, created: 0, remindBy: [], remindBefore: 60 });
+    time: "", dur: 8, done: false, created: 0, remindBy: [], remindBefore: 60, remindAt: "" });
   assert.equal(Number.isInteger(result.tasks[0].created), true);
 });
 
@@ -258,4 +258,24 @@ test("normalizeData keeps valid reminder fields and defaults the rest", () => {
     { ...fullTask, id: "t3" },
   ] });
   assert.deepEqual(plain(result.tasks.map(t => [t.remindBy, t.remindBefore])), [[["phone", "email"], 1440], [["phone"], 60], [[], 60]]);
+});
+
+test("normalizeData keeps a valid remindAt and blanks a malformed one", () => {
+  const { QuadrantSync } = setup();
+  const result = QuadrantSync.normalizeData({ boards: [board], tasks: [
+    { ...fullTask, remindAt: "2026-11-28T08:30" },
+    { ...fullTask, id: "t2", remindAt: "soon" },
+  ] });
+  assert.deepEqual(plain(result.tasks.map(t => t.remindAt)), ["2026-11-28T08:30", ""]);
+});
+
+test("client reminder defaults and followQuadrant match the server", async () => {
+  const { QuadrantSync } = setup();
+  const server = await import("../src/state.js");
+  for (const q of [1, 2, 3, 4]) assert.deepEqual(plain(QuadrantSync.reminderDefaults(q)), server.reminderDefaults(q));
+  const untouched = { ...fullTask, q: 1, ...server.reminderDefaults(1) };
+  const custom = { ...fullTask, q: 1, remindBy: ["phone"], remindBefore: 15, remindAt: "" };
+  for (const t of [untouched, custom]) {
+    for (const q of [2, 3, 4]) assert.deepEqual(plain(QuadrantSync.followQuadrant(t, q)), server.followQuadrant(t, q));
+  }
 });

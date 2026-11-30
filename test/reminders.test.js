@@ -5,7 +5,7 @@ import { zonedTimeToUtc, dueReminders } from "../src/reminders.js";
 const TZ = "Europe/Amsterdam";
 const at = iso => Date.parse(iso);
 const task = (over = {}) => ({ id: "t1", boardId: "b1", q: 1, title: "Send invoice", notes: "", date: "2026-11-28",
-  time: "17:00", dur: 30, done: false, created: 1, remindBy: ["phone"], remindBefore: 60, ...over });
+  time: "17:00", dur: 30, done: false, created: 1, remindBy: ["phone"], remindBefore: 60, remindAt: "", ...over });
 const stateWith = (...tasks) => ({ boards: [{ id: "b1", name: "Work" }], tasks });
 const due = (state, now, sent = new Set()) => dueReminders(state, sent, now, TZ);
 
@@ -22,8 +22,8 @@ test("zonedTimeToUtc handles DST", () => {
 
 test("fires at deadline minus lead time", () => {
   const [reminder] = due(stateWith(task()), at("2026-11-28T15:00:00Z"));
-  assert.deepEqual({ ...reminder, text: undefined, title: undefined, body: undefined },
-    { taskId: "t1", channel: "phone", dueKey: "2026-11-28T17:00/60", text: undefined, title: undefined, body: undefined });
+  const { taskId, channel, dueKey } = reminder;
+  assert.deepEqual({ taskId, channel, dueKey }, { taskId: "t1", channel: "phone", dueKey: "2026-11-28T17:00/60" });
 });
 
 test("not before fireAt", () => {
@@ -79,4 +79,34 @@ test("overdue wording within 24h", () => {
 
 test("nothing after 24h", () => {
   assert.deepEqual(due(stateWith(task()), at("2026-11-29T16:00:01Z")), []);
+});
+
+test("exact reminder time fires at that moment instead of the lead time", () => {
+  const exact = task({ remindAt: "2026-11-28T08:30" });
+  assert.deepEqual(due(stateWith(exact), at("2026-11-28T07:29:00Z")), []);
+  const [reminder] = due(stateWith(exact), at("2026-11-28T07:30:00Z"));
+  assert.equal(reminder.dueKey, "at:2026-11-28T08:30");
+  assert.equal(reminder.text, "⏰ Send invoice is due at 17:00 (Work · Do first)");
+});
+
+test("exact reminder works without a deadline and stops after 24h", () => {
+  const noDeadline = task({ date: "", time: "", remindAt: "2026-11-28T08:30" });
+  const [reminder] = due(stateWith(noDeadline), at("2026-11-28T07:35:00Z"));
+  assert.equal(reminder.text, "⏰ Reminder: Send invoice (Work · Do first)");
+  assert.equal(reminder.body, "Reminder · Work · Do first");
+  assert.deepEqual(due(stateWith(noDeadline), at("2026-11-29T07:30:01Z")), []);
+});
+
+test("changed exact time re-arms", () => {
+  const sent = new Set(["t1|phone|at:2026-11-28T08:30"]);
+  assert.deepEqual(due(stateWith(task({ remindAt: "2026-11-28T08:30" })), at("2026-11-28T08:00:00Z"), sent), []);
+  const moved = due(stateWith(task({ remindAt: "2026-11-28T08:45" })), at("2026-11-28T08:00:00Z"), sent);
+  assert.deepEqual(moved.map(r => r.dueKey), ["at:2026-11-28T08:45"]);
+});
+
+test("reminders carry the Google Calendar link for the deadline", () => {
+  const [withDeadline] = due(stateWith(task()), at("2026-11-28T15:00:00Z"));
+  assert.match(withDeadline.calendarLink, /^https:\/\/calendar\.google\.com\/calendar\/render\?action=TEMPLATE/);
+  const [withoutDeadline] = due(stateWith(task({ date: "", time: "", remindAt: "2026-11-28T08:30" })), at("2026-11-28T07:35:00Z"));
+  assert.equal(withoutDeadline.calendarLink, "");
 });
