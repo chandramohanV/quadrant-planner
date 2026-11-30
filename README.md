@@ -10,7 +10,7 @@ A fast, installable Eisenhower-matrix planner that works on desktop and mobile. 
 - Tap the active matrix chip (or right-click it) to rename, duplicate, clear completed tasks or delete it.
 - **Reminders** by phone notification and/or email, before the deadline or at an exact time. Defaults follow the quadrant (see [Reminders](#reminders)).
 - Due dates, overdue highlighting, notes, undo delete, JSON backup/import.
-- Installable PWA with dark mode.
+- Installable PWA with light and dark mode. It follows the device setting; the sun/moon button in the header switches this device, and **⋯ → Match device theme** goes back to automatic.
 
 ## Where your data lives
 Matrices and tasks are stored in a **Cloudflare D1 database**, so every device sees the same list. The API asks for one
