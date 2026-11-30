@@ -14,6 +14,8 @@ jobs:
       - run: npm test
       - uses: cloudflare/wrangler-action@v3
         with:
+          # The action's default Wrangler (3.x) can't read the D1 binding from wrangler.jsonc.
+          wranglerVersion: "4.169.1"
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: |
