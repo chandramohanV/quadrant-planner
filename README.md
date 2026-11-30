@@ -89,7 +89,7 @@ Both tools store the password as plain text in their config file (`~/.claude.jso
 files private. If you change `APP_PASSWORD`, update it in both places.
 
 ## Project layout
-- `public/`: the app (static files). `sync.js` talks to the API.
+- `public/`: the app (static files). `sync.js` talks to the API. `fonts/` holds Atkinson Hyperlegible Next (SIL Open Font License, see `fonts/OFL.txt`), served with the app so it works offline.
 - `src/`: the Worker. `worker.js` handles routing and the cron, `auth.js` checks the password, `state.js` handles validation and D1, `mcp.js` speaks the MCP protocol, and `tools.js` holds the MCP tools. For reminders: `reminders.js` decides what is due, `scheduler.js` runs it every 5 minutes, `notify.js` sends through `webpush.js` and `email.js`, `push-api.js` handles device subscriptions, and `reminder-store.js` keeps their D1 tables.
 - `migrations/`: the D1 schema.
 - `test/`: run with `npm test` (Node's built-in test runner, no install needed).

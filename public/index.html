@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#14161a">
+<meta name="theme-color" content="#edf0f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171b" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Quadrant — Eisenhower Planner</title>
@@ -11,93 +12,104 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
 <style>
+@font-face{font-family:"Atkinson Hyperlegible Next";src:url("fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2");font-weight:200 800;font-display:swap}
+/* Colour only ever means a quadrant; everything else is ink, paper and the axis. */
 :root{
-  --bg:#f4f2ee; --panel:#ffffff; --ink:#17181b; --muted:#6b6f76; --line:#e3e0d9; --chip:#ece9e3;
-  --q1:#d9402b; --q2:#2f6fd6; --q3:#d99a1c; --q4:#7d838c;
-  --q1s:#fbe9e6; --q2s:#e7effc; --q3s:#fbf2de; --q4s:#eeeff1;
-  --r:14px; --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 14px rgba(0,0,0,.05);
-  font-family: ui-sans-serif, -apple-system, "Segoe UI", Roboto, Inter, sans-serif;
+  --bg:#edf0f0; --panel:#ffffff; --ink:#1c2127; --muted:#5f6872; --line:#dce1e3; --chip:#e1e6e7; --axis:#1c2127;
+  --q1:#d2402f; --q2:#2d64cc; --q3:#c4880f; --q4:#6f7782;
+  --q1s:#f7e6e3; --q2s:#e4ebf8; --q3s:#f6eddb; --q4s:#e6e9ec;
+  --r:16px;
+  font-family:"Atkinson Hyperlegible Next", ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme:light;
 }
 @media (prefers-color-scheme: dark){
-  :root{ --bg:#111214; --panel:#1a1c20; --ink:#ecedee; --muted:#9aa0a8; --line:#2a2d33; --chip:#24272c;
-    --q1s:#3a1f1b; --q2s:#1a2840; --q3s:#3a2f17; --q4s:#25272b; --shadow:none; }
+  :root{ --bg:#14171b; --panel:#1e2227; --ink:#e7eaee; --muted:#9ba4ae; --line:#2d333b; --chip:#272c32; --axis:#7d8793;
+    --q1:#e0533f; --q2:#4f84e6; --q3:#d69b26; --q4:#8a929c;
+    --q1s:#2c1d1b; --q2s:#172238; --q3s:#2b2414; --q4s:#212529; color-scheme:dark; }
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);-webkit-tap-highlight-color:transparent}
+body{font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
-.app{max-width:1280px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 16px calc(90px + env(safe-area-inset-bottom))}
-header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:750;font-size:20px;letter-spacing:-.02em;margin-right:auto}
-.logo{width:28px;height:28px;display:grid;grid-template-columns:1fr 1fr;gap:2px;border-radius:7px;overflow:hidden}
+:focus-visible{outline:2px solid var(--q2);outline-offset:2px}
+.app{max-width:1240px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 20px calc(96px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:21px;letter-spacing:-.01em;margin-right:auto}
+/* The mark is the matrix in miniature: four quadrant cells split by the axis colour. */
+.logo{width:26px;height:26px;display:grid;grid-template-columns:1fr 1fr;gap:2px;background:var(--axis);border-radius:6px;overflow:hidden}
 .logo i:nth-child(1){background:var(--q1)}.logo i:nth-child(2){background:var(--q2)}.logo i:nth-child(3){background:var(--q3)}.logo i:nth-child(4){background:var(--q4)}
-.seg{display:inline-flex;background:var(--chip);border-radius:999px;padding:3px}
-.seg button{border:0;background:transparent;padding:7px 14px;border-radius:999px;font-weight:600;font-size:14px;color:var(--muted)}
-.seg button.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
-.iconbtn{border:1px solid var(--line);background:var(--panel);width:38px;height:38px;border-radius:12px;display:grid;place-items:center}
-.boards{display:flex;gap:8px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none}
+.seg{display:inline-flex;background:var(--chip);border-radius:10px;padding:3px}
+.seg button{border:0;background:transparent;padding:7px 14px;border-radius:8px;font-weight:600;font-size:14px;color:var(--muted)}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.iconbtn{border:1px solid var(--line);background:var(--panel);width:38px;height:38px;border-radius:10px;display:grid;place-items:center;font-size:18px}
+.boards{display:flex;gap:6px;overflow-x:auto;padding:2px 0 16px;scrollbar-width:none}
 .boards::-webkit-scrollbar{display:none}
-.board{flex:none;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:7px 14px;font-weight:600;font-size:14px;display:flex;align-items:center;gap:8px}
+.board{flex:none;border:1px solid var(--line);background:transparent;border-radius:999px;padding:6px 13px;font-weight:600;font-size:14px;display:flex;align-items:center;gap:7px;color:var(--muted)}
 .board.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.board .n{font-size:12px;opacity:.6;font-weight:500}
-.board.add{border-style:dashed;color:var(--muted)}
-/* Matrix */
-.axis{display:grid;grid-template-columns:22px 1fr 1fr;gap:12px;align-items:center;margin-bottom:6px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.board .n{font-size:12.5px;opacity:.75;font-weight:500;font-variant-numeric:tabular-nums}
+.board.add{border-style:dashed}
+/* Matrix: one surface split by the axes. The grid gap, painted in --axis, draws the cross. */
+.axis{display:grid;grid-template-columns:28px 1fr 1fr;gap:3px;margin-bottom:8px;color:var(--muted);font-size:13px;font-weight:600}
 .axis span{text-align:center}
-.matrix-wrap{display:grid;grid-template-columns:22px 1fr;gap:12px}
-.vaxis{display:grid;grid-template-rows:1fr 1fr;gap:12px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.matrix-wrap{display:grid;grid-template-columns:28px 1fr}
+.vaxis{display:grid;grid-template-rows:1fr 1fr;gap:3px;color:var(--muted);font-size:13px;font-weight:600}
 .vaxis span{writing-mode:vertical-rl;transform:rotate(180deg);text-align:center}
-.matrix{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(300px,auto);gap:12px}
-.quad{background:var(--panel);border-radius:var(--r);box-shadow:var(--shadow);border:1px solid var(--line);display:flex;flex-direction:column;min-width:0;transition:outline .1s}
-.quad.over{outline:3px dashed var(--qc);outline-offset:-3px}
-.qhead{padding:14px 16px 10px;display:flex;align-items:flex-start;gap:10px;border-bottom:1px solid var(--line)}
-.qbadge{width:30px;height:30px;border-radius:9px;background:var(--qc);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
-.qtitle{font-weight:750;font-size:16px;letter-spacing:-.01em}
-.qsub{font-size:12.5px;color:var(--muted);margin-top:1px}
-.qcount{margin-left:auto;font-size:12px;font-weight:700;background:var(--qs);color:var(--qc);padding:3px 9px;border-radius:999px}
-.qlist{padding:10px;display:flex;flex-direction:column;gap:7px;flex:1}
-.qadd{display:flex;gap:6px;padding:0 10px 10px}
-.qadd input{flex:1;min-width:0;border:1px dashed var(--line);background:transparent;border-radius:10px;padding:9px 12px;font-size:14px}
-.qadd input:focus{outline:none;border-style:solid;border-color:var(--qc)}
-.empty{color:var(--muted);font-size:13px;text-align:center;padding:18px 8px;opacity:.8}
-.card{display:flex;align-items:flex-start;gap:10px;background:var(--qs);border-radius:10px;padding:9px 10px;border-left:3px solid var(--qc);user-select:none}
+.matrix{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(300px,auto);gap:3px;background:var(--axis);border-radius:var(--r);overflow:hidden}
+.quad{background:var(--qs);display:flex;flex-direction:column;min-width:0}
+.quad.over{box-shadow:inset 0 0 0 3px var(--qc)}
+.qhead{padding:16px 16px 8px;display:flex;align-items:center;gap:10px}
+.qbadge{width:28px;height:28px;border-radius:8px;background:var(--qc);color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px;flex:none}
+.qtitle{font-weight:700;font-size:17px;line-height:1.2}
+.qsub{font-size:13px;color:var(--muted)}
+.qcount{margin-left:auto;font-size:15px;font-weight:700;color:var(--qc);font-variant-numeric:tabular-nums}
+.qlist{padding:6px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
+.qadd{display:flex;padding:4px 12px 14px}
+.qadd input{flex:1;min-width:0;border:1px solid transparent;background:transparent;border-radius:10px;padding:9px 10px;font-size:14.5px}
+.qadd input::placeholder{color:var(--muted)}
+.qadd input:focus{outline:none;background:var(--panel);border-color:var(--qc)}
+.empty{color:var(--muted);font-size:14px;padding:10px 4px}
+.card{display:flex;align-items:flex-start;gap:10px;background:var(--panel);border-radius:10px;padding:10px 8px 10px 12px;user-select:none;box-shadow:0 1px 0 rgba(0,0,0,.05)}
 .card[draggable=true]{cursor:grab}
 .card.dragging{opacity:.4}
 .card.done .ct{text-decoration:line-through;color:var(--muted)}
 .check{flex:none;width:20px;height:20px;border-radius:6px;border:2px solid var(--qc);background:transparent;margin-top:1px;display:grid;place-items:center;padding:0}
 .check.on{background:var(--qc)}
 .check.on::after{content:"";width:9px;height:5px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg) translate(1px,-1px)}
-.cbody{flex:1;min-width:0}
-.ct{font-size:14.5px;font-weight:550;line-height:1.3;word-wrap:break-word}
-.cmeta{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;font-size:12px;color:var(--muted)}
-.tag{background:var(--panel);border-radius:6px;padding:1px 7px}
-.tag.late{color:var(--q1);font-weight:650}
+.cbody{flex:1;min-width:0;cursor:pointer}
+.ct{font-size:15px;font-weight:500;line-height:1.3;overflow-wrap:anywhere}
+.cmeta{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;font-size:12.5px;color:var(--muted)}
+.tag{background:var(--bg);border-radius:6px;padding:1px 7px}
+.tag.late{color:var(--q1);font-weight:700}
 .cact{display:flex;gap:2px;flex:none}
-.mini{border:0;background:transparent;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--muted)}
-.mini:hover{background:var(--panel);color:var(--ink)}
+.mini{border:0;background:transparent;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--muted)}
+.mini:hover{background:var(--chip);color:var(--ink)}
 /* List */
-.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.spread{margin-bottom:18px}
+.bar{display:flex;gap:3px;height:12px;border-radius:6px;overflow:hidden;background:var(--chip)}
+.bar button{border:0;padding:0;background:var(--qc);min-width:10px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:10px}
+.legend button{border:0;background:none;padding:2px 0;display:flex;align-items:center;gap:7px;font-size:14px;color:var(--muted)}
+.legend i{width:10px;height:10px;border-radius:3px;background:var(--qc)}
+.legend b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
 .toolbar input,.toolbar select{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 12px;font-size:14px}
 .toolbar input{flex:1;min-width:160px}
-.group{margin-bottom:18px}
+.group{margin-bottom:22px}
 .ghead{display:flex;align-items:center;gap:10px;margin:0 0 8px}
-.ghead h3{margin:0;font-size:15px}
-.ghead .qcount{margin-left:0}
-.rows{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.ghead h3{margin:0;font-size:16px;font-weight:700}
+.gsub{color:var(--muted);font-size:13.5px}
+.rows{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .row{display:flex;align-items:center;gap:12px;padding:11px 14px;border-top:1px solid var(--line)}
 .row:first-child{border-top:0}
 .row .ct{flex:1;cursor:pointer}
 .row.done .ct{text-decoration:line-through;color:var(--muted)}
 .row .cmeta{margin:0}
 .dots{display:flex;gap:4px}
-.dot{width:22px;height:22px;border-radius:7px;border:0;font-size:11px;font-weight:800;color:#fff;opacity:.28;padding:0}
+.dot{width:24px;height:24px;border-radius:7px;border:0;font-size:12px;font-weight:700;color:#fff;opacity:.25;padding:0}
 .dot.on{opacity:1}
-.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
-.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;border-top:3px solid var(--qc);cursor:pointer}
-.stat b{font-size:22px;display:block}
-.stat span{font-size:12px;color:var(--muted)}
 /* FAB */
-.fab{position:fixed;right:20px;bottom:calc(20px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:18px;border:0;background:var(--ink);color:var(--bg);font-size:28px;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:20}
+.fab{position:fixed;right:20px;bottom:calc(20px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:16px;border:0;background:var(--ink);color:var(--bg);font-size:28px;line-height:1;box-shadow:0 6px 20px rgba(0,0,0,.22);z-index:20}
 /* Sheet */
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;z-index:40;align-items:center;justify-content:center;padding:16px}
 .scrim.open{display:flex}
@@ -171,8 +183,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14p
   .matrix-wrap{grid-template-columns:1fr}
   .matrix{grid-template-columns:1fr;grid-auto-rows:auto}
   .quad{min-height:0}
-  .qlist{min-height:40px}
-  .summary{grid-template-columns:repeat(2,1fr)}
+  .qlist{min-height:8px}
   .scrim{align-items:flex-end;padding:0}
   .sheet{border-radius:20px 20px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
   .row{flex-wrap:wrap}
@@ -503,7 +514,7 @@ function metaTags(t, showBoard){
     const late = !t.done && t.date < today();
     const d = new Date(t.date+"T00:00");
     const label = t.date===today() ? "Today" : d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
-    out.push(`<span class="tag ${late?"late":""}">📅 ${label}${t.time?" · "+esc(t.time):""}</span>`);
+    out.push(`<span class="tag ${late?"late":""}">${label}${t.time?", "+esc(t.time):""}</span>`);
   }
   if (hasReminder(t)) out.push(`<span class="tag" title="${esc(reminderSummary(t))}">🔔</span>`);
   if (t.notes) out.push(`<span class="tag">📝</span>`);
@@ -533,7 +544,7 @@ function renderMatrix(){
     h += `<section class="quad" data-q="${q}" style="--qc:${Q[q].c};--qs:${Q[q].s}">
       <div class="qhead"><div class="qbadge">${q}</div><div><div class="qtitle">${Q[q].name}</div><div class="qsub">${Q[q].sub}</div></div><span class="qcount">${open}</span></div>
       <div class="qlist">${list.length? list.map(t=>cardHTML(t)).join("") : `<div class="empty">Drop or add tasks here</div>`}</div>
-      <form class="qadd" data-q="${q}"><input placeholder="+ Add to ${Q[q].name.toLowerCase()}…" enterkeyhint="done" aria-label="Quick add"></form>
+      <form class="qadd" data-q="${q}"><input placeholder="+ Add a task" enterkeyhint="done" aria-label="Quick add"></form>
     </section>`;
   });
   h += `</div></div>`;
@@ -548,6 +559,15 @@ function cardHTML(t){
       <button class="mini" data-act="menu" title="More">⋮</button>
     </div></div>`;
 }
+// How the open tasks split across the quadrants: one bar, each segment as wide as its share.
+function spreadHTML(open){
+  const counts = [1,2,3,4].map(n => ({n, count: open.filter(t=>t.q===n).length}));
+  const bar = open.length
+    ? counts.filter(c=>c.count).map(c=>`<button data-jump="${c.n}" style="--qc:${Q[c.n].c};flex:${c.count}" aria-label="${Q[c.n].name}: ${c.count} open"></button>`).join("")
+    : "";
+  const legend = counts.map(c=>`<button data-jump="${c.n}" style="--qc:${Q[c.n].c}"><i></i>${Q[c.n].name} <b>${c.count}</b></button>`).join("");
+  return `<div class="spread"><div class="bar" role="img" aria-label="Open tasks by quadrant">${bar}</div><div class="legend">${legend}</div></div>`;
+}
 function renderList(){
   const q = (S.search||"").toLowerCase();
   let tasks = S.tasks.filter(t => S.listBoard==="all" || t.boardId===S.listBoard);
@@ -556,12 +576,12 @@ function renderList(){
   if (S.listStatus==="done") tasks = tasks.filter(t=>t.done);
   if (q) tasks = tasks.filter(t => (t.title+" "+t.notes).toLowerCase().includes(q));
   const showBoard = S.listBoard==="all";
-  let h = `<div class="summary">${[1,2,3,4].map(n=>`<div class="stat" data-jump="${n}" style="--qc:${Q[n].c}"><b>${statsBase.filter(t=>t.q===n&&!t.done).length}</b><span>Q${n} · ${Q[n].name}</span></div>`).join("")}</div>
+  let h = spreadHTML(statsBase.filter(t=>!t.done)) + `
   <div class="toolbar">
     <input id="search" type="search" placeholder="Search tasks…" value="${esc(S.search||"")}">
     <select id="status"><option value="open">Open</option><option value="done">Completed</option><option value="all">All</option></select>
-    <select id="sort"><option value="due">Group by quadrant · by due date</option><option value="flat">Flat list · by due date</option></select>
-    <button class="btn" id="exportIcs" title="Download visible tasks as .ics">⬇ .ics</button>
+    <select id="sort"><option value="due">By quadrant, then due date</option><option value="flat">One list, by due date</option></select>
+    <button class="btn" id="exportIcs" title="Download visible tasks as .ics">Export .ics</button>
   </div>`;
   const row = t => `<div class="row ${t.done?"done":""}" data-id="${esc(t.id)}" style="--qc:${Q[t.q].c}">
       <button class="check ${t.done?"on":""}" data-act="toggle" aria-label="Done"></button>
@@ -575,7 +595,7 @@ function renderList(){
   else if (S.listSort==="flat") h += `<div class="rows">${sortTasks(tasks).map(row).join("")}</div>`;
   else [1,2,3,4].forEach(n=>{
     const g = sortTasks(tasks.filter(t=>t.q===n)); if (!g.length) return;
-    h += `<div class="group" id="g${n}" style="--qc:${Q[n].c};--qs:${Q[n].s}"><div class="ghead"><div class="qbadge">${n}</div><h3>${Q[n].name} <span style="color:var(--muted);font-weight:500;font-size:13px">· ${Q[n].sub}</span></h3><span class="qcount">${g.length}</span></div><div class="rows">${g.map(row).join("")}</div></div>`;
+    h += `<div class="group" id="g${n}" style="--qc:${Q[n].c};--qs:${Q[n].s}"><div class="ghead"><div class="qbadge">${n}</div><h3>${Q[n].name}</h3><span class="gsub">${Q[n].sub}</span><span class="qcount">${g.length}</span></div><div class="rows">${g.map(row).join("")}</div></div>`;
   });
   $("#main").innerHTML = h;
   $("#status").value = S.listStatus; $("#sort").value = S.listSort;
@@ -598,7 +618,7 @@ function openEditor(t){
   const sh = $("#sheet");
   sh.innerHTML = `<h2>${isNew?"New task":"Edit task"}</h2>
     <div class="field"><label>Task</label><input id="fTitle" value="${esc(t.title)}" placeholder="What needs doing?" autocomplete="off"></div>
-    <div class="field"><label>Quadrant</label><div class="qpick">${[1,2,3,4].map(n=>`<button type="button" data-q="${n}" class="${t.q===n?"on":""}" style="--qc:${Q[n].c};--qs:${Q[n].s}">Q${n} · ${Q[n].name}<small>${Q[n].sub}</small></button>`).join("")}</div></div>
+    <div class="field"><label>Quadrant</label><div class="qpick">${[1,2,3,4].map(n=>`<button type="button" data-q="${n}" class="${t.q===n?"on":""}" style="--qc:${Q[n].c};--qs:${Q[n].s}">${Q[n].name}<small>${Q[n].sub}</small></button>`).join("")}</div></div>
     <div class="field"><label>Matrix</label><select id="fBoard">${S.boards.map(b=>`<option value="${esc(b.id)}" ${b.id===t.boardId?"selected":""}>${esc(b.name)}</option>`).join("")}</select></div>
     <div class="grid3">
       <div class="field"><label>Date</label><input id="fDate" type="date" value="${esc(t.date)}"></div>
@@ -714,7 +734,7 @@ function closeMenu(){ $("#menu").classList.remove("open"); }
 document.addEventListener("click", e=>{ if (!e.target.closest("#menu") && !e.target.closest("[data-act=menu]") && !e.target.closest("#moreBtn") && !e.target.closest("[data-board]")) closeMenu(); });
 
 function taskMenu(anchor, t){
-  const moves = [1,2,3,4].filter(n=>n!==t.q).map(n=>({label:`→ Q${n} · ${Q[n].name}`, color:Q[n].c, fn:()=>{moveTask(t, n); render(); toast(`Moved to ${Q[n].name}`);} }));
+  const moves = [1,2,3,4].filter(n=>n!==t.q).map(n=>({label:`Move to ${Q[n].name}`, color:Q[n].c, fn:()=>{moveTask(t, n); render(); toast(`Moved to ${Q[n].name}`);} }));
   const others = S.boards.filter(b=>b.id!==t.boardId).map(b=>({label:`Move to “${esc(b.name)}”`, fn:()=>{t.boardId=b.id; render(); toast(`Moved to ${b.name}`);} }));
   openMenu(anchor, [
     {label:"✏️ Edit", fn:()=>openEditor(t)},
