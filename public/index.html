@@ -808,8 +808,6 @@ $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
   {label:"⬆ Import backup", fn:()=>$("#importFile").click()},
   ...(readLegacy() ? [{label:"⬆ Add tasks from the old version (this browser)", fn:mergeLegacy}] : []),
   {label:"📆 Export all open tasks (.ics)", fn:()=>{ const l=S.tasks.filter(t=>!t.done); l.length?downloadICS(l):toast("No open tasks"); }},
-  "-",
-  {label:"Reset to sample data", color:"var(--q1)", fn:async()=>{ if (await askConfirm("Reset everything?", "All matrices and tasks will be erased on every device.", "Reset")){ const d=defaultState(); S.boards=d.boards; S.tasks=d.tasks; S.active=d.active; render(); } }},
 ]);
 $("#importFile").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
