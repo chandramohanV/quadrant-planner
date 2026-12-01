@@ -1,22 +1,14 @@
-// Checks the shared-password bearer token on API requests.
+// Finds the session (signed-in device or AI-assistant token) behind a request's bearer token.
+import { sha256Hex } from "./passwords.js";
 
 const BEARER_PREFIX = "Bearer ";
 
-async function sha256(text) {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-}
-
-// Hashing first gives equal-length inputs, so the loop below takes the same time whatever the guess.
-function bytesEqual(a, b) {
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  return diff === 0;
-}
-
-export async function isAuthorized(request, secret) {
-  if (!secret) return false;
+export async function authenticate(request, store, now) {
   const header = request.headers.get("Authorization") ?? "";
-  if (!header.startsWith(BEARER_PREFIX)) return false;
-  const [given, expected] = await Promise.all([sha256(header.slice(BEARER_PREFIX.length)), sha256(secret)]);
-  return bytesEqual(given, expected);
+  if (!header.startsWith(BEARER_PREFIX)) return null;
+  const token = header.slice(BEARER_PREFIX.length).trim();
+  if (!token) return null;
+  const session = await store.findSession(await sha256Hex(token));
+  if (!session) return null;
+  return session.expires === null || session.expires > now ? session : null;
 }

@@ -13,7 +13,10 @@
     "APP_URL": "https://quadrant-planner.component-marketplace.workers.dev",
     "VAPID_PUBLIC_KEY": "BI3fHB-AWWtocV9xbZod8MdKyZGci57j_bfdBoNUDHsolcT58XE5B70JLfex6DMnFiNSpF08labbKsy905MuHb8"
   },
-  "triggers": { "crons": ["*/5 * * * *"] },
+  "triggers": { "crons": ["*/5 * * * *", "0 3 * * *"] },
+  "r2_buckets": [
+    { "binding": "BACKUPS", "bucket_name": "quadrant-planner-backups" }
+  ],
   "d1_databases": [
     { "binding": "DB", "database_name": "quadrant-planner", "database_id": "3223cfeb-1e93-4226-b526-8f095d406542" }
   ]

@@ -1,5 +1,5 @@
 // Phone notification routes behind the password: the VAPID public key, device (un)subscribe, and a test push.
-import { json, error, readJsonBody } from "./http.js";
+import { json, error, readJsonRequest } from "./http.js";
 import { pushToAllDevices } from "./notify.js";
 
 const MAX_ENDPOINT_LENGTH = 2048;
@@ -25,15 +25,8 @@ function parseSubscription(body) {
   return { endpoint: body.endpoint, keys: { p256dh: body.keys.p256dh, auth: body.keys.auth } };
 }
 
-async function readBody(request) {
-  const { body, status } = await readJsonBody(request);
-  if (status === 413) return { response: error(413, "Body is larger than 1 MB") };
-  if (status === 400) return { response: error(400, "Body is not valid JSON") };
-  return { body };
-}
-
 async function subscribe(request, { store, now }) {
-  const { body, response } = await readBody(request);
+  const { body, response } = await readJsonRequest(request);
   if (response) return response;
   const subscription = parseSubscription(body);
   if (!subscription) return error(400, "Send {endpoint: https URL, keys: {p256dh, auth}} from PushSubscription.toJSON()");
@@ -42,7 +35,7 @@ async function subscribe(request, { store, now }) {
 }
 
 async function unsubscribe(request, { store }) {
-  const { body, response } = await readBody(request);
+  const { body, response } = await readJsonRequest(request);
   if (response) return response;
   if (typeof body?.endpoint !== "string") return error(400, "Send {endpoint} of the subscription to remove");
   await store.deleteSubscription(body.endpoint);

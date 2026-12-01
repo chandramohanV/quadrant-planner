@@ -184,6 +184,18 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .login .sheet{max-width:380px}
 .login .brand{margin:0 0 14px}
 .login p{color:var(--muted);margin:0 0 14px;font-size:14.5px}
+.login h2{margin:0 0 6px}
+.plainlist{list-style:none;margin:10px 0 0;padding:0}
+.plainlist li{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--line)}
+.plainlist .grow{flex:1;min-width:0}
+.plainlist small{display:block;color:var(--muted);font-size:12.5px}
+.btn.small{padding:6px 10px;font-size:13px;border-radius:9px}
+.tokenbox{display:flex;gap:8px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 8px 8px 12px;margin-top:10px}
+.tokenbox code,.tokenhint code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px;overflow-wrap:anywhere}
+.tokenbox code{flex:1;min-width:0}
+.tokenhint{font-size:13px;color:var(--muted);margin:8px 0 0;line-height:1.45}
+.tokenform{display:flex;gap:8px;margin-top:10px}
+.tokenform input{flex:1;min-width:0;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 12px;font-size:14px}
 .login .btn.primary{margin-left:0;width:100%;justify-content:center}
 /* Mobile */
 /* The header stays on one row on phones: tighter spacing, and only the logo on the narrowest screens. */
@@ -231,11 +243,15 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 <div class="toast" id="toast"></div>
 <input type="file" id="importFile" accept="application/json" hidden>
 <div class="login" id="login" hidden>
-  <form class="sheet" id="loginForm">
+  <form class="sheet" id="loginForm" novalidate>
     <div class="brand"><div class="logo"><i></i><i></i><i></i><i></i></div>Quadrant</div>
-    <p id="loginMsg"></p>
-    <div class="field"><label for="loginPw">Password</label><input id="loginPw" type="password" autocomplete="current-password" required></div>
-    <button class="btn primary" id="loginBtn">Open</button>
+    <h2 id="loginTitle">Sign in</h2>
+    <p id="loginMsg" aria-live="polite"></p>
+    <div class="field" id="fieldSetupKey" hidden><label for="loginKey">Setup key (the app's old shared password)</label><input id="loginKey" type="password" autocomplete="off"></div>
+    <div class="field"><label for="loginEmail">Email</label><input id="loginEmail" type="email" autocomplete="username" inputmode="email"></div>
+    <div class="field"><label for="loginPw">Password</label><input id="loginPw" type="password" autocomplete="current-password"></div>
+    <div class="field" id="fieldConfirm" hidden><label for="loginPw2">Repeat password</label><input id="loginPw2" type="password" autocomplete="new-password"></div>
+    <button class="btn primary" id="loginBtn">Sign in</button>
   </form>
 </div>
 <script src="sync.js"></script>
@@ -280,7 +296,7 @@ const sync = QuadrantSync.createSync({
   fetchFn: (url, init) => fetch(url, init),
   storage: localStorage,
   onStatus: showSyncStatus,
-  onUnauthorized: () => { sync.clearPassword(); showLogin("Your password has changed. Enter the new one."); },
+  onUnauthorized: () => { sync.clearToken(); showLogin("You've been signed out. Sign in again."); },
   onConflict: async () => {
     await loadFromServer();
     toast("Another device changed your tasks, so the latest version was loaded. Redo your last change if it's missing.", 6000);
@@ -307,12 +323,45 @@ function readLegacy(){
   const legacy = QuadrantSync.normalizeData(readJson(LEGACY_KEY));
   return legacy && legacy.boards.length ? legacy : null;
 }
-function showLogin(msg){
-  $("#loginMsg").textContent = msg;
-  $("#loginPw").value = sync.password();
+/* Sign-in, or first-run setup of the owner's account while none exists. */
+let loginMode = "signin";
+const SETUP_INTRO = "Create the sign-in you'll use on every device. The setup key proves it's you: it's the app's old shared password.";
+function setLoginMode(mode, msg){
+  loginMode = mode;
+  const isSetup = mode === "setup";
+  $("#loginTitle").textContent = isSetup ? "Set up your sign-in" : "Sign in";
+  $("#loginMsg").textContent = msg || (isSetup ? SETUP_INTRO : "");
+  $("#fieldSetupKey").hidden = !isSetup;
+  $("#fieldConfirm").hidden = !isSetup;
+  $("#loginPw").autocomplete = isSetup ? "new-password" : "current-password";
+  $("#loginBtn").textContent = isSetup ? "Create account" : "Sign in";
   $("#loginBtn").disabled = false;
   $("#login").hidden = false;
-  $("#loginPw").focus();
+  (isSetup ? $("#loginKey") : $("#loginEmail")).focus();
+}
+async function showLogin(msg){
+  try {
+    const {setupNeeded} = await sync.requestJson("/api/account/status");
+    setLoginMode(setupNeeded ? "setup" : "signin", msg);
+  } catch(err) {
+    setLoginMode("signin", "Can't reach the server. Check your connection, then try again.");
+  }
+}
+async function submitLogin(){
+  const email = $("#loginEmail").value.trim(), password = $("#loginPw").value;
+  if (loginMode === "setup" && password !== $("#loginPw2").value){ $("#loginMsg").textContent = "The two passwords don't match."; return; }
+  $("#loginBtn").disabled = true;
+  try {
+    const {token} = loginMode === "setup"
+      ? await sync.requestJson("/api/account/setup", {method:"POST", body:{setupKey:$("#loginKey").value, email, password}})
+      : await sync.requestJson("/api/account/login", {method:"POST", body:{email, password}});
+    sync.setToken(token);
+    ["#loginKey","#loginPw","#loginPw2"].forEach(id => { $(id).value = ""; });
+    await loadFromServer();
+  } catch(err) {
+    $("#loginMsg").textContent = err.message;
+    $("#loginBtn").disabled = false;
+  }
 }
 function applyRemote(remote){
   sync.setBaseline(remote);
@@ -345,8 +394,8 @@ async function loadFromServer(){
     refreshPushInfo();
     if (remote.boards.length && readLegacy()) toast("This browser has tasks from the old version. Add them from the ⋯ menu.", 6000);
   } catch(err) {
-    if (err instanceof QuadrantSync.Unauthorized){ sync.clearPassword(); showLogin("That password didn't work. Try again."); }
-    else showLogin("Can't reach the server. Check your connection, then press Open.");
+    if (err instanceof QuadrantSync.Unauthorized){ sync.clearToken(); showLogin("Sign in to open your tasks."); }
+    else setLoginMode("signin", "Can't reach the server. Check your connection, then try again.");
   }
 }
 // Pick up changes made on other devices or through MCP, unless this one has unsaved edits or the user is typing.
@@ -363,15 +412,10 @@ async function refreshFromServer(){
     if (sync.isDirty() || isUserEditing() || !remote.boards.length) return;
     applyRemote(remote); render();
   } catch(err) {
-    if (err instanceof QuadrantSync.Unauthorized){ sync.clearPassword(); showLogin("Your password has changed. Enter the new one."); }
+    if (err instanceof QuadrantSync.Unauthorized){ sync.clearToken(); showLogin("You've been signed out. Sign in again."); }
   }
 }
-$("#loginForm").addEventListener("submit", e => {
-  e.preventDefault();
-  sync.setPassword($("#loginPw").value);
-  $("#loginBtn").disabled = true;
-  loadFromServer();
-});
+$("#loginForm").addEventListener("submit", e => { e.preventDefault(); submitLogin(); });
 document.addEventListener("visibilitychange", refreshFromServer);
 window.addEventListener("focus", refreshFromServer);
 setInterval(refreshFromServer, REFRESH_INTERVAL_MS);
@@ -543,6 +587,108 @@ async function openNotifications(){
     openNotifications();
   }; });
   $("#nClose").onclick = closeSheet;
+  openSheet();
+}
+
+/* ---------- Account: sign-out, password and access tokens for AI assistants ---------- */
+const fmtShortDate = ms => new Date(ms).toLocaleDateString(undefined, {year:"numeric", month:"short", day:"numeric"});
+async function requestOrToast(path, init){
+  try { return await sync.requestJson(path, init); }
+  catch(err) {
+    if (err instanceof QuadrantSync.Unauthorized){ closeSheet(); sync.clearToken(); showLogin("You've been signed out. Sign in again."); }
+    else toast(err.message, 4000);
+    return null;
+  }
+}
+function openSetupFromAccount(){
+  $("#sheet").innerHTML = `<h2>Account</h2>
+    <div class="nsec"><h3>Your own sign-in</h3><p>Quadrant still opens with the old shared password. Set up your own email and password instead. Afterwards the shared password stops working, and AI assistants need an access token from this screen.</p>
+      <div class="btns"><button class="btn primary" id="aSetup">Set up sign-in</button></div></div>`;
+  $("#aSetup").onclick = () => { closeSheet(); setLoginMode("setup"); };
+  openSheet();
+}
+async function openAccount(newToken){
+  const status = await requestOrToast("/api/account/status");
+  if (!status) return;
+  if (status.setupNeeded) return openSetupFromAccount();
+  const info = await requestOrToast("/api/account");
+  if (!info) return;
+  const mcpCommand = token => `claude mcp add --scope user --transport http quadrant ${location.origin}/mcp --header "Authorization: Bearer ${token}"`;
+  $("#sheet").innerHTML = `<h2>Account</h2>
+    <div class="nsec"><h3>Signed in as ${esc(info.email)}</h3>
+      <div class="btns"><button class="btn" id="aPassword">Change password</button><button class="btn" id="aSignOut">Sign out</button></div></div>
+    <div class="nsec"><h3>AI assistants</h3><p>An access token lets Claude Code, Gemini or another MCP client use your tasks. It's shown once, so copy it straight away.</p>
+      ${newToken ? `<div class="tokenbox"><code id="aNewToken">${esc(newToken)}</code><button class="btn small" id="aCopy">Copy</button></div>
+        <p class="tokenhint">For Claude Code, run: <code>${esc(mcpCommand(newToken))}</code></p>` : ""}
+      <ul class="plainlist">${info.tokens.map(t => `<li><span class="grow">${esc(t.label)}<small>Created ${esc(fmtShortDate(t.created))}</small></span><button class="btn small danger" data-revoke="${esc(t.id)}">Revoke</button></li>`).join("")}</ul>
+      <form class="tokenform" id="aTokenForm"><input id="aTokenLabel" placeholder="Where you'll use it, e.g. Claude Code" maxlength="60" aria-label="Token name"><button class="btn">Create token</button></form></div>
+    <div class="btns"><button class="btn primary" id="aDone">Done</button></div>`;
+  $("#aDone").onclick = closeSheet;
+  $("#aPassword").onclick = openChangePassword;
+  $("#aSignOut").onclick = async () => {
+    await requestOrToast("/api/account/logout", {method:"POST", body:{}});
+    sync.clearToken(); location.reload();
+  };
+  if (newToken) $("#aCopy").onclick = () => navigator.clipboard?.writeText(newToken).then(() => toast("Token copied"), () => toast("Select the token and copy it"));
+  $("#aTokenForm").onsubmit = async e => {
+    e.preventDefault();
+    const created = await requestOrToast("/api/account/tokens", {method:"POST", body:{label:$("#aTokenLabel").value}});
+    if (created) openAccount(created.token);
+  };
+  $("#sheet").querySelectorAll("[data-revoke]").forEach(b => { b.onclick = async () => {
+    if (!await askConfirm("Revoke this token?", "Anything still using it loses access to your tasks.", "Revoke")) return openAccount();
+    if (await requestOrToast(`/api/account/tokens/${encodeURIComponent(b.dataset.revoke)}`, {method:"DELETE"})) toast("Token revoked");
+    openAccount();
+  }; });
+  openSheet();
+}
+function openChangePassword(){
+  $("#sheet").innerHTML = `<h2>Change password</h2>
+    <div class="field"><label for="pCurrent">Current password</label><input id="pCurrent" type="password" autocomplete="current-password"></div>
+    <div class="field"><label for="pNext">New password (at least 10 characters)</label><input id="pNext" type="password" autocomplete="new-password"></div>
+    <div class="field"><label for="pNext2">Repeat new password</label><input id="pNext2" type="password" autocomplete="new-password"></div>
+    <p class="tokenhint">Other signed-in devices will need to sign in again. Access tokens keep working.</p>
+    <div class="btns"><button class="btn" id="pCancel">Cancel</button><button class="btn primary" id="pSave">Change password</button></div>`;
+  $("#pCancel").onclick = () => openAccount();
+  $("#pSave").onclick = async () => {
+    if ($("#pNext").value !== $("#pNext2").value) return toast("The new passwords don't match");
+    const done = await requestOrToast("/api/account/password", {method:"POST", body:{current:$("#pCurrent").value, next:$("#pNext").value}});
+    if (done){ toast("Password changed"); openAccount(); }
+  };
+  openSheet(); setTimeout(() => $("#pCurrent").focus(), 50);
+}
+
+/* ---------- Daily backups ---------- */
+async function restoreBackup(date){
+  const data = QuadrantSync.normalizeData(await requestOrToast(`/api/backups/${date}`));
+  if (!data || !data.boards.length) return toast("That backup couldn't be read");
+  const taskCount = `${data.tasks.length} task${data.tasks.length===1?"":"s"}`;
+  if (!await askConfirm(`Restore the backup from ${date}?`, `All matrices and tasks on every device are replaced with this backup (${data.boards.length} matrices, ${taskCount}).`, "Restore")) return;
+  S.boards = data.boards; S.tasks = data.tasks;
+  render(); toast(`Restored the backup from ${date}`);
+}
+async function downloadBackup(date){
+  const data = await requestOrToast(`/api/backups/${date}`);
+  if (!data) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:"application/json"}));
+  a.download = `quadrant-backup-${date}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+async function openBackups(){
+  const result = await requestOrToast("/api/backups");
+  if (!result) return;
+  const body = !result.configured
+    ? `<p>Daily backups aren't set up on the server yet. The README explains how to turn them on.</p>`
+    : result.backups.length
+      ? `<p>A copy of all matrices and tasks is saved every night, and the last 30 days are kept.</p>
+         <ul class="plainlist">${result.backups.map(b => `<li><span class="grow">${esc(fmtShortDate(`${b.date}T12:00`))}<small>${Math.max(1, Math.round(b.size/1024))} KB</small></span>
+           <button class="btn small" data-download="${esc(b.date)}">Download</button><button class="btn small" data-restore="${esc(b.date)}">Restore</button></li>`).join("")}</ul>`
+      : `<p>The first backup is saved tonight at 03:00 UTC. A copy is then saved every night, and the last 30 days are kept.</p>`;
+  $("#sheet").innerHTML = `<h2>Backups</h2><div class="nsec">${body}</div><div class="btns"><button class="btn primary" id="bDone">Done</button></div>`;
+  $("#bDone").onclick = closeSheet;
+  $("#sheet").querySelectorAll("[data-download]").forEach(b => { b.onclick = () => downloadBackup(b.dataset.download); });
+  $("#sheet").querySelectorAll("[data-restore]").forEach(b => { b.onclick = () => restoreBackup(b.dataset.restore); });
   openSheet();
 }
 
@@ -802,6 +948,8 @@ $("#vList").onclick = () => { S.view="list"; render(); };
 $("#fab").onclick = () => openEditor();
 $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
   {label:"🔔 Reminders & notifications", fn:openNotifications},
+  {label:"👤 Account", fn:()=>openAccount()},
+  {label:"🗄 Backups", fn:openBackups},
   ...(chosenTheme() ? [{label:"◐ Match device theme", fn:()=>{ setTheme(null); toast("Following your device's light or dark setting"); }}] : []),
   "-",
   {label:"⬇ Export backup (.json)", fn:()=>{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:"application/json"})); a.download="quadrant-backup-"+today()+".json"; a.click(); }},
@@ -866,7 +1014,7 @@ let lp;
 $("#main").addEventListener("touchstart", e=>{ const c=e.target.closest(".card"); if (!c||e.target.closest("button")) return; lp=setTimeout(()=>{ navigator.vibrate?.(15); taskMenu(c, task(c.dataset.id)); }, 480); }, {passive:true});
 ["touchend","touchmove","touchcancel"].forEach(ev=>$("#main").addEventListener(ev, ()=>clearTimeout(lp), {passive:true}));
 
-sync.password() ? loadFromServer() : showLogin("Enter your password to open your tasks.");
+sync.token() ? loadFromServer() : showLogin();
 // localhost counts as secure, so notifications can be tried with `wrangler dev`.
 const isSecureOrigin = location.protocol==="https:" || ["localhost","127.0.0.1"].includes(location.hostname);
 if ("serviceWorker" in navigator && isSecureOrigin) navigator.serviceWorker.register("sw.js").catch(()=>{});

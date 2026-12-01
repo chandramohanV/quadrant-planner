@@ -1,6 +1,11 @@
-// Worker entry point: /api/state, /api/push and the /mcp server behind the password, everything else from static
-// assets, and the cron that sends reminders.
-import { isAuthorized } from "./auth.js";
+// Worker entry point: the account routes, /api/state, /api/push, /api/backups and the /mcp server behind sign-in,
+// everything else from static assets, and the crons for reminders and daily backups.
+import { authenticate } from "./auth.js";
+import { secretsEqual } from "./passwords.js";
+import { createAccountStore } from "./account-store.js";
+import { handleAccountApi } from "./account-api.js";
+import { writeDailyBackup } from "./backup.js";
+import { handleBackupApi } from "./backup-api.js";
 import { validateState, loadState, saveState } from "./state.js";
 import { handleMcp } from "./mcp.js";
 import { json, error, readJsonBody } from "./http.js";
@@ -11,6 +16,10 @@ import { runReminders } from "./scheduler.js";
 
 const STATE_PATH = "/api/state";
 const PUSH_PREFIX = "/api/push/";
+const ACCOUNT_PATH = "/api/account";
+const BACKUPS_PATH = "/api/backups";
+const BACKUP_CRON = "0 3 * * *";
+const BEARER_PREFIX = "Bearer ";
 const MCP_PATH = "/mcp";
 const DEFAULT_TIME_ZONE = "UTC";
 const WELL_KNOWN_PREFIX = "/.well-known/";
@@ -19,6 +28,20 @@ const WELL_KNOWN_PREFIX = "/.well-known/";
 const createId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const isProtected = pathname => pathname.startsWith("/api/") || pathname === MCP_PATH;
 const timeZoneOf = env => env.TIME_ZONE ?? DEFAULT_TIME_ZONE;
+const isUnder = (pathname, base) => pathname === base || pathname.startsWith(`${base}/`);
+
+// Until the owner sets up their account, the old shared password (APP_PASSWORD) still works, so existing devices
+// and MCP connections keep running; once the account exists only sessions and access tokens do.
+async function isSharedPasswordBeforeSetup(request, env, accounts) {
+  const header = request.headers.get("Authorization") ?? "";
+  if (!header.startsWith(BEARER_PREFIX)) return false;
+  if (!(await secretsEqual(header.slice(BEARER_PREFIX.length), env.APP_PASSWORD))) return false;
+  return !(await accounts.getAccount());
+}
+
+async function isSignedIn(request, env, accounts) {
+  return Boolean(await authenticate(request, accounts, Date.now())) || isSharedPasswordBeforeSetup(request, env, accounts);
+}
 
 // The client sends the revision its edits are based on; anything else means it skipped loading first.
 function expectedRevision(request) {
@@ -60,10 +83,20 @@ function pushDeps(env) {
 
 async function handleApi(request, env, pathname) {
   if (pathname.startsWith(PUSH_PREFIX)) return handlePushApi(request, pathname, pushDeps(env));
+  if (isUnder(pathname, BACKUPS_PATH)) return handleBackupApi(request, pathname, { bucket: env.BACKUPS });
   if (pathname !== STATE_PATH) return error(404, "Not found");
   if (request.method === "GET") return json(await loadState(env.DB));
   if (request.method === "PUT") return putState(request, env.DB);
   return error(405, "Use GET or PUT");
+}
+
+async function backUp(env, now) {
+  if (!env.BACKUPS) {
+    console.log("Daily backup skipped: no BACKUPS bucket is bound in wrangler.jsonc");
+    return;
+  }
+  const { date, deleted } = await writeDailyBackup({ store: { loadState: () => loadState(env.DB) }, bucket: env.BACKUPS, now, timeZone: timeZoneOf(env) });
+  console.log(`Daily backup ${date} saved${deleted.length ? `; removed ${deleted.join(", ")}` : ""}`);
 }
 
 function sendDueReminders(env, now) {
@@ -79,12 +112,18 @@ export default {
     // MCP clients probe these for OAuth after a 401; a 404 tells them there is no sign-in flow (the app page would confuse them).
     if (pathname.startsWith(WELL_KNOWN_PREFIX)) return error(404, "Not found");
     if (!isProtected(pathname)) return env.ASSETS.fetch(request);
-    if (!(await isAuthorized(request, env.APP_PASSWORD))) return error(401, "Wrong or missing password");
+    const accounts = createAccountStore(env.DB);
+    if (isUnder(pathname, ACCOUNT_PATH)) {
+      const session = await authenticate(request, accounts, Date.now());
+      return handleAccountApi(request, pathname, { store: accounts, setupKey: env.APP_PASSWORD, now: Date.now, session });
+    }
+    if (!(await isSignedIn(request, env, accounts))) return error(401, "Sign in first");
     if (pathname === MCP_PATH) return handleMcp(request, mcpDeps(env));
     return handleApi(request, env, pathname);
   },
 
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(sendDueReminders(env, controller.scheduledTime));
+    const job = controller.cron === BACKUP_CRON ? backUp : sendDueReminders;
+    ctx.waitUntil(job(env, controller.scheduledTime));
   },
 };

@@ -1,4 +1,5 @@
 // Web Push without libraries: RFC 8291 message encryption (aes128gcm) and RFC 8292 VAPID authorization, via WebCrypto.
+import { base64UrlEncode, base64UrlDecode } from "./base64.js";
 
 const RECORD_SIZE = 4096;
 const LAST_RECORD_DELIMITER = 0x02;
@@ -6,16 +7,8 @@ const VAPID_LIFETIME_SECONDS = 12 * 3600;
 const PUSH_TTL_SECONDS = "86400";
 const encoder = new TextEncoder();
 
-export function base64UrlEncode(bytes) {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-export function base64UrlDecode(text) {
-  const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4));
-  return Uint8Array.from(binary, char => char.charCodeAt(0));
-}
+// Re-exported for the tests and the VAPID key script, which use them with push keys.
+export { base64UrlEncode, base64UrlDecode };
 
 function concat(...parts) {
   const out = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0));

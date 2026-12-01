@@ -13,14 +13,37 @@ A fast, installable Eisenhower-matrix planner that works on desktop and mobile. 
 - Installable PWA with light and dark mode. It follows the device setting; the sun/moon button in the header switches this device, and **⋯ → Match device theme** goes back to automatic.
 
 ## Where your data lives
-Matrices and tasks are stored in a **Cloudflare D1 database**, so every device sees the same list. The API asks for one
-password, which you set as the Worker secret `APP_PASSWORD`. Each device asks for it once and remembers it.
+Matrices and tasks are stored in a **Cloudflare D1 database**, so every device sees the same list. You sign in
+with your own email and password (see [Sign-in](#sign-in)); each device stays signed in for a year.
 Changes save automatically about half a second after you make them, and the header shows *Saving…*, *Saved* or
 *Not saved — retrying*. The app opens offline, but edits need a connection to save.
 
 The first time you log in, any tasks left in that browser from the older local-only version are uploaded
 automatically. To move tasks from a different web address (for example `localhost`), use **⋯ → Export backup** there
 and **⋯ → Import backup** on the live site.
+
+## Sign-in
+Quadrant has one owner account. The first time, the app shows **Set up your sign-in**: enter the setup key (the
+Worker secret `APP_PASSWORD`, the app's old shared password), your email and a password of at least 10 characters.
+After that, sign-up is closed and the shared password no longer opens the app or the MCP server. Until you set up the
+account, the shared password keeps working as before.
+
+- **⋯ → 👤 Account**: change your password (other devices then sign in again), sign out, and create or revoke access
+  tokens for AI assistants.
+- Five wrong passwords in a row lock sign-in for 15 minutes.
+- **Forgot your password?** Clear the account and set it up again with the setup key. Your tasks are not touched:
+  ```bash
+  npx wrangler d1 execute quadrant-planner --remote --command "DELETE FROM sessions; DELETE FROM account;"
+  ```
+
+## Backups
+Every night at 03:00 UTC the Worker saves all matrices and tasks to the R2 bucket `quadrant-planner-backups` as
+`backups/YYYY-MM-DD.json`, and keeps the last 30 days. **⋯ → 🗄 Backups** lists them with **Download** and
+**Restore** (restore replaces everything on every device, after asking). The files have the same format as
+**⋯ → Export backup**, so **⋯ → Import backup** reads them too. On top of that, Cloudflare D1 Time Travel can roll the
+whole database back to any minute of the last 7 days (`npx wrangler d1 time-travel restore quadrant-planner --timestamp=...`).
+
+Turn backups on once: enable R2 in the Cloudflare dashboard, then `npx wrangler r2 bucket create quadrant-planner-backups`.
 
 ## Reminders
 Each task can remind you by **📱 Phone** (a notification on every device where you turned them on) and/or **✉️ Email**.
@@ -60,7 +83,8 @@ both secrets are set, email reminders are skipped and the app shows *Email isn't
 New keys make every device turn notifications on again.
 
 ## Use it from Claude Code or Gemini CLI (MCP)
-The Worker also serves an MCP server at `/mcp`, protected by the same password. It gives an AI assistant these tools:
+The Worker also serves an MCP server at `/mcp`, opened with an access token from **⋯ → 👤 Account** (until you set up
+your account, the shared password works too). It gives an AI assistant these tools:
 `list_matrices`, `list_tasks` (filter by matrix, quadrant, open or done, overdue/today/week, text), `add_task` (with an
 optional deadline `due_date` + `due_time`), `update_task`, `complete_task`, `delete_task`, `add_matrix` and
 `rename_matrix`. Changes show up in an open app when you switch back to it, or within 30 seconds. If you edit the
@@ -69,7 +93,7 @@ app in the same moment, your app edit is refused and the app asks you to redo it
 
 **Claude Code** (available in every project):
 ```bash
-claude mcp add --scope user --transport http quadrant https://quadrant-planner.component-marketplace.workers.dev/mcp --header "Authorization: Bearer YOUR_PASSWORD"
+claude mcp add --scope user --transport http quadrant https://quadrant-planner.component-marketplace.workers.dev/mcp --header "Authorization: Bearer YOUR_ACCESS_TOKEN"
 claude mcp list        # quadrant: … ✓ Connected
 ```
 
@@ -80,17 +104,17 @@ claude mcp list        # quadrant: … ✓ Connected
   "mcpServers": {
     "quadrant": {
       "httpUrl": "https://quadrant-planner.component-marketplace.workers.dev/mcp",
-      "headers": { "Authorization": "Bearer YOUR_PASSWORD" }
+      "headers": { "Authorization": "Bearer YOUR_ACCESS_TOKEN" }
     }
   }
 }
 ```
-Both tools store the password as plain text in their config file (`~/.claude.json` or `settings.json`), so keep those
-files private. If you change `APP_PASSWORD`, update it in both places.
+Both tools store the token as plain text in their config file (`~/.claude.json` or `settings.json`), so keep those
+files private. Create one token per tool, so you can revoke one without the other.
 
 ## Project layout
 - `public/`: the app (static files). `sync.js` talks to the API. `fonts/` holds Atkinson Hyperlegible Next (SIL Open Font License, see `fonts/OFL.txt`), served with the app so it works offline.
-- `src/`: the Worker. `worker.js` handles routing and the cron, `auth.js` checks the password, `state.js` handles validation and D1, `mcp.js` speaks the MCP protocol, and `tools.js` holds the MCP tools. For reminders: `reminders.js` decides what is due, `scheduler.js` runs it every 5 minutes, `notify.js` sends through `webpush.js` and `email.js`, `push-api.js` handles device subscriptions, and `reminder-store.js` keeps their D1 tables.
+- `src/`: the Worker. `worker.js` handles routing and the cron, `auth.js` finds the session behind a request, `account-api.js`, `account-store.js` and `passwords.js` handle sign-in, `backup.js` and `backup-api.js` handle the nightly backups, `state.js` handles validation and D1, `mcp.js` speaks the MCP protocol, and `tools.js` holds the MCP tools. For reminders: `reminders.js` decides what is due, `scheduler.js` runs it every 5 minutes, `notify.js` sends through `webpush.js` and `email.js`, `push-api.js` handles device subscriptions, and `reminder-store.js` keeps their D1 tables.
 - `migrations/`: the D1 schema.
 - `test/`: run with `npm test` (Node's built-in test runner, no install needed).
 
@@ -98,13 +122,14 @@ files private. If you change `APP_PASSWORD`, update it in both places.
 ```bash
 echo APP_PASSWORD=dev > .dev.vars
 npx wrangler d1 migrations apply quadrant-planner --local
-npx wrangler dev --test-scheduled   # http://localhost:8787, password "dev"
+npx wrangler dev --test-scheduled   # http://localhost:8787, setup key "dev"
 ```
 For phone notifications locally, add `VAPID_PRIVATE_KEY=...` (the private key matching `wrangler.jsonc`) to `.dev.vars`.
 To run the reminder check once without waiting for the cron:
 ```bash
 curl -X POST -H "Content-Type: application/json" -d '{"cron":"*/5 * * * *"}' "http://127.0.0.1:8787/cdn-cgi/local/explorer/api/local/scheduled?worker=quadrant-planner"
 ```
+Use `"0 3 * * *"` as the cron to run the nightly backup instead (the local R2 bucket is simulated).
 
 ## Deploy to Cloudflare
 One-time setup (already done for this repo's `wrangler.jsonc`):
@@ -113,10 +138,10 @@ npx wrangler login
 npx wrangler d1 create quadrant-planner        # put the printed database_id in wrangler.jsonc
 npx wrangler d1 migrations apply quadrant-planner --remote
 npx wrangler deploy
-npx wrangler secret put APP_PASSWORD           # type your password when asked
+npx wrangler r2 bucket create quadrant-planner-backups
+npx wrangler secret put APP_PASSWORD           # the setup key for the first sign-in
 npx wrangler secret put VAPID_PRIVATE_KEY      # the private key from npm run vapid
 ```
-To change the password later, run `npx wrangler secret put APP_PASSWORD` again. Each device then asks for the new one.
 
 ### Auto-deploy with GitHub Actions
 Every push to `main` applies new migrations and then deploys. In GitHub, go to **Settings → Secrets and variables → Actions** and add:

@@ -16,3 +16,11 @@ export async function readJsonBody(request) {
     return { status: 400 };
   }
 }
+
+// Reads a JSON body for a route: {body}, or {response} with the error to send back.
+export async function readJsonRequest(request) {
+  const { body, status } = await readJsonBody(request);
+  if (status === 413) return { response: error(413, "Body is larger than 1 MB") };
+  if (status === 400) return { response: error(400, "Body is not valid JSON") };
+  return { body };
+}

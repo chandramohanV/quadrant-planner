@@ -241,13 +241,20 @@ test("409 on push calls onConflict and stops", async () => {
   assert.equal(sync.isDirty(), false);
 });
 
-test("password helpers read and write device storage", () => {
+test("token falls back to the old saved password until a sign-in token is stored", () => {
   const { sync, storage } = setup();
-  assert.equal(sync.password(), "pw");
-  sync.setPassword("new");
-  assert.equal(storage.getItem("quadrant-password"), "new");
-  sync.clearPassword();
-  assert.equal(sync.password(), "");
+  assert.equal(sync.token(), "pw");
+  sync.setToken("tok");
+  assert.deepEqual([sync.token(), storage.getItem("quadrant-token"), storage.getItem("quadrant-password")], ["tok", "tok", null]);
+  sync.clearToken();
+  assert.equal(sync.token(), "");
+});
+
+test("requests send the sign-in token", async () => {
+  const { sync, network, storage } = setup(() => ({ status: 200, body: { ok: true } }));
+  storage.setItem("quadrant-token", "tok");
+  await sync.requestJson("/api/account");
+  assert.equal(network.calls[0].headers.Authorization, "Bearer tok");
 });
 
 test("normalizeData keeps valid reminder fields and defaults the rest", () => {

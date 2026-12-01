@@ -1,8 +1,10 @@
-// Talks to the Quadrant API (password on this device, loading, debounced saving with retry) and holds the data
+// Talks to the Quadrant API (sign-in token on this device, loading, debounced saving with retry) and holds the data
 // rules the server also enforces.
 const QuadrantSync = (() => {
   const API_STATE = "/api/state";
-  const PASSWORD_KEY = "quadrant-password";
+  const TOKEN_KEY = "quadrant-token";
+  // Before accounts, devices stored the shared password; it still works until the owner sets up their account.
+  const LEGACY_PASSWORD_KEY = "quadrant-password";
   const SAVE_DELAY_MS = 600;
   const RETRY_DELAY_MS = 5000;
   const DEFAULT_MINUTES = 30;
@@ -80,8 +82,8 @@ const QuadrantSync = (() => {
       onStatus(status);
     }
 
-    const password = () => storage.getItem(PASSWORD_KEY) || "";
-    const authHeaders = () => ({ Authorization: `Bearer ${password()}` });
+    const token = () => storage.getItem(TOKEN_KEY) || storage.getItem(LEGACY_PASSWORD_KEY) || "";
+    const authHeaders = () => ({ Authorization: `Bearer ${token()}` });
 
     function wait(ms) {
       clearTimeout(timer);
@@ -92,15 +94,15 @@ const QuadrantSync = (() => {
     async function requestJson(path, { method = "GET", body } = {}) {
       const headers = { ...authHeaders(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) };
       const res = await fetchFn(path, { method, headers, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body) });
-      if (res.status === 401) throw new Unauthorized("Wrong password");
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401) throw new Unauthorized(data.error || "Signed out");
       if (!res.ok) throw new Error(data.error || `Server answered ${res.status}`);
       return data;
     }
 
     async function fetchState() {
       const res = await fetchFn(API_STATE, { headers: authHeaders(), cache: "no-store" });
-      if (res.status === 401) throw new Unauthorized("Wrong password");
+      if (res.status === 401) throw new Unauthorized("Signed out");
       if (!res.ok) throw new Error(`Server answered ${res.status}`);
       return res.json();
     }
@@ -170,9 +172,9 @@ const QuadrantSync = (() => {
     }
 
     return {
-      password,
-      setPassword: value => storage.setItem(PASSWORD_KEY, value),
-      clearPassword: () => storage.removeItem(PASSWORD_KEY),
+      token,
+      setToken: value => { storage.setItem(TOKEN_KEY, value); storage.removeItem(LEGACY_PASSWORD_KEY); },
+      clearToken: () => { storage.removeItem(TOKEN_KEY); storage.removeItem(LEGACY_PASSWORD_KEY); },
       fetchState,
       requestJson,
       schedulePush,
