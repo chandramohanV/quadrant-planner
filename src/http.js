@@ -2,7 +2,9 @@
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
-export const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+// API responses are private data: never cached, never sniffed as another type, never framed.
+export const API_HEADERS = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY" };
+export const json = (data, status = 200) => Response.json(data, { status, headers: API_HEADERS });
 export const error = (status, message) => json({ error: message }, status);
 
 // Returns {body} or {status: 413 | 400}.

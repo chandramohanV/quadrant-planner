@@ -180,3 +180,26 @@ test("unknown account path and wrong method", async () => {
   assert.equal((await env.call("/api/account/nope", get(token))).status, 404);
   assert.equal((await env.call("/api/account/login", get())).status, 405);
 });
+
+test("passwords over 1024 characters are refused before any hashing", async () => {
+  const env = setupEnv();
+  const huge = "x".repeat(1025);
+  const setup = await env.call("/api/account/setup", post({ setupKey: SETUP_KEY, email: OWNER.email, password: huge }));
+  assert.equal(setup.status, 400);
+  assert.match(setup.body.error, /1024/);
+  await setUpOwner(env);
+  assert.equal((await env.call("/api/account/login", post({ email: OWNER.email, password: huge }))).status, 401);
+});
+
+test("a wrong email still checks a password, so it takes as long as a wrong password", async () => {
+  const env = setupEnv();
+  await setUpOwner(env);
+  const time = async email => {
+    const start = performance.now();
+    await env.call("/api/account/login", post({ email, password: "not the password" }));
+    return performance.now() - start;
+  };
+  await time("warm-up@example.com");
+  const [wrongEmail, wrongPassword] = [await time("else@example.com"), await time(OWNER.email)];
+  assert.ok(wrongEmail > wrongPassword / 3, `wrong email ${wrongEmail.toFixed(1)} ms vs wrong password ${wrongPassword.toFixed(1)} ms`);
+});

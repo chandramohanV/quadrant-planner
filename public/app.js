@@ -1,0 +1,762 @@
+// The Quadrant app: rendering, editing, menus and sheets. Loaded after sync.js by index.html.
+const Q = {
+  1:{name:"Do first",  sub:"Urgent & important",          c:"var(--q1)", s:"var(--q1s)"},
+  2:{name:"Schedule",  sub:"Important, not urgent",       c:"var(--q2)", s:"var(--q2s)"},
+  3:{name:"Delegate",  sub:"Urgent, not important",       c:"var(--q3)", s:"var(--q3s)"},
+  4:{name:"Eliminate", sub:"Neither urgent nor important",c:"var(--q4)", s:"var(--q4s)"},
+};
+const LEGACY_KEY = "quadrant-planner-v1";  // where tasks lived before they moved to the server
+const PREFS_KEY = "quadrant-prefs";
+const DEFAULT_PREFS = {active:null, view:"matrix", listBoard:"all", listStatus:"open", listSort:"due"};
+const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+// A task with its quadrant's reminder defaults; the fields passed in win.
+const newTask = fields => ({id:uid(), notes:"", date:"", time:"", dur:30, done:false, created:Date.now(), ...QuadrantSync.reminderDefaults(fields.q), ...fields});
+// Reminders the owner never changed follow the task to its new quadrant.
+const moveTask = (t, q) => Object.assign(t, QuadrantSync.followQuadrant(t, q));
+function defaultState(){
+  const b1 = {id:uid(), name:"Personal"}, b2 = {id:uid(), name:"Work"};
+  return { boards:[b1,b2], active:b1.id, view:"matrix", listBoard:"all", listStatus:"open", listSort:"due",
+    tasks:[
+      newTask({boardId:b1.id, q:1, title:"Pay electricity bill", date:today()}),
+      newTask({boardId:b1.id, q:2, title:"Plan weekly workouts", dur:60}),
+      newTask({boardId:b2.id, q:2, title:"Draft Q1 roadmap", notes:"Tap a task to edit · drag between quadrants on desktop", dur:90}),
+      newTask({boardId:b2.id, q:3, title:"Reply to vendor emails"}),
+    ]};
+}
+function today(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function readJson(key){ try { return JSON.parse(localStorage.getItem(key)) } catch(e) { return null } }
+
+/* Matrices and tasks live on the server; only view preferences stay on this device. */
+let S = {...DEFAULT_PREFS, ...readJson(PREFS_KEY), boards:[], tasks:[]};
+const data = () => ({boards:S.boards, tasks:S.tasks});
+const prefs = () => Object.fromEntries(Object.keys(DEFAULT_PREFS).map(k => [k, S[k]]));
+const SYNC_LABELS = {saving:"Saving…", saved:"Saved", error:"Not saved — retrying", rejected:"Not saved — the server refused the data"};
+const sync = QuadrantSync.createSync({
+  fetchFn: (url, init) => fetch(url, init),
+  storage: localStorage,
+  onStatus: showSyncStatus,
+  onUnauthorized: () => { sync.clearToken(); showLogin("You've been signed out. Sign in again."); },
+  onConflict: async () => {
+    await loadFromServer();
+    toast("Another device changed your tasks, so the latest version was loaded. Redo your last change if it's missing.", 6000);
+  },
+});
+const save = () => {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs())) } catch(e) {}
+  sync.schedulePush(data());
+};
+const board = id => S.boards.find(b => b.id === id);
+const task = id => S.tasks.find(t => t.id === id);
+
+function showSyncStatus(status){
+  const el = $("#syncStatus");
+  el.textContent = SYNC_LABELS[status];
+  el.classList.toggle("bad", status==="error" || status==="rejected");
+  if (status==="saved" && legacyUploadPending){ localStorage.removeItem(LEGACY_KEY); legacyUploadPending = false; }
+}
+
+/* ---------- Server: password, loading, first-time upload ---------- */
+// True while this browser's old-version tasks have been added but not yet confirmed saved on the server.
+let legacyUploadPending = false;
+function readLegacy(){
+  const legacy = QuadrantSync.normalizeData(readJson(LEGACY_KEY));
+  return legacy && legacy.boards.length ? legacy : null;
+}
+/* Sign-in, or first-run setup of the owner's account while none exists. */
+let loginMode = "signin";
+const SETUP_INTRO = "Create the sign-in you'll use on every device. The setup key proves it's you: it's the app's old shared password.";
+function setLoginMode(mode, msg){
+  loginMode = mode;
+  const isSetup = mode === "setup";
+  $("#loginTitle").textContent = isSetup ? "Set up your sign-in" : "Sign in";
+  $("#loginMsg").textContent = msg || (isSetup ? SETUP_INTRO : "");
+  $("#fieldSetupKey").hidden = !isSetup;
+  $("#fieldConfirm").hidden = !isSetup;
+  $("#loginPw").autocomplete = isSetup ? "new-password" : "current-password";
+  $("#loginBtn").textContent = isSetup ? "Create account" : "Sign in";
+  $("#loginBtn").disabled = false;
+  $("#login").hidden = false;
+  (isSetup ? $("#loginKey") : $("#loginEmail")).focus();
+}
+async function showLogin(msg){
+  try {
+    const {setupNeeded} = await sync.requestJson("/api/account/status");
+    setLoginMode(setupNeeded ? "setup" : "signin", msg);
+  } catch(err) {
+    setLoginMode("signin", "Can't reach the server. Check your connection, then try again.");
+  }
+}
+async function submitLogin(){
+  const email = $("#loginEmail").value.trim(), password = $("#loginPw").value;
+  if (loginMode === "setup" && password !== $("#loginPw2").value){ $("#loginMsg").textContent = "The two passwords don't match."; return; }
+  $("#loginBtn").disabled = true;
+  try {
+    const {token} = loginMode === "setup"
+      ? await sync.requestJson("/api/account/setup", {method:"POST", body:{setupKey:$("#loginKey").value, email, password}})
+      : await sync.requestJson("/api/account/login", {method:"POST", body:{email, password}});
+    sync.setToken(token);
+    ["#loginKey","#loginPw","#loginPw2"].forEach(id => { $(id).value = ""; });
+    await loadFromServer();
+  } catch(err) {
+    $("#loginMsg").textContent = err.message;
+    $("#loginBtn").disabled = false;
+  }
+}
+function applyRemote(remote){
+  sync.setBaseline(remote);
+  S.boards = remote.boards; S.tasks = remote.tasks;
+}
+// An empty server gets this browser's old tasks if it has any, otherwise the sample matrices.
+function seedServer(remote){
+  const legacy = readLegacy();
+  const seed = legacy || defaultState();
+  legacyUploadPending = Boolean(legacy);
+  sync.setBaseline({rev:remote.rev, boards:[], tasks:[]});
+  S.boards = seed.boards; S.tasks = seed.tasks;
+}
+// When the server already has data, old-version tasks in this browser are only added when the user asks.
+function mergeLegacy(){
+  const legacy = readLegacy(); if (!legacy) return;
+  const boardIds = new Set(S.boards.map(b => b.id)), taskIds = new Set(S.tasks.map(t => t.id));
+  const newBoards = legacy.boards.filter(b => !boardIds.has(b.id)), newTasks = legacy.tasks.filter(t => !taskIds.has(t.id));
+  if (!newBoards.length && !newTasks.length){ localStorage.removeItem(LEGACY_KEY); toast("Those tasks are already here"); return; }
+  S.boards.push(...newBoards); S.tasks.push(...newTasks);
+  legacyUploadPending = true;
+  render(); toast(`Added ${newTasks.length} task${newTasks.length===1?"":"s"} from this browser`);
+}
+async function loadFromServer(){
+  try {
+    const remote = await sync.fetchState();
+    remote.boards.length ? applyRemote(remote) : seedServer(remote);
+    $("#login").hidden = true;
+    render();
+    refreshPushInfo();
+    if (remote.boards.length && readLegacy()) toast("This browser has tasks from the old version. Add them from the ⋯ menu.", 6000);
+  } catch(err) {
+    if (err instanceof QuadrantSync.Unauthorized){ sync.clearToken(); showLogin("Sign in to open your tasks."); }
+    else setLoginMode("signin", "Can't reach the server. Check your connection, then try again.");
+  }
+}
+// Pick up changes made on other devices or through MCP, unless this one has unsaved edits or the user is typing.
+const REFRESH_INTERVAL_MS = 30000;
+const isUserEditing = () => {
+  const el = document.activeElement;
+  const typing = ["INPUT","TEXTAREA"].includes(el?.tagName) && el.type !== "password" && el.value !== "";
+  return $("#scrim").classList.contains("open") || typing;
+};
+async function refreshFromServer(){
+  if (document.hidden || !$("#login").hidden || !S.boards.length || sync.isDirty() || isUserEditing()) return;
+  try {
+    const remote = await sync.fetchState();
+    if (sync.isDirty() || isUserEditing() || !remote.boards.length) return;
+    applyRemote(remote); render();
+  } catch(err) {
+    if (err instanceof QuadrantSync.Unauthorized){ sync.clearToken(); showLogin("You've been signed out. Sign in again."); }
+  }
+}
+$("#loginForm").addEventListener("submit", e => { e.preventDefault(); submitLogin(); });
+document.addEventListener("visibilitychange", refreshFromServer);
+window.addEventListener("focus", refreshFromServer);
+setInterval(refreshFromServer, REFRESH_INTERVAL_MS);
+
+/* ---------- Light and dark mode (per device; no choice means follow the device) ---------- */
+const THEME_KEY = "quadrant-theme";
+const deviceDark = matchMedia("(prefers-color-scheme: dark)");
+const SUN_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
+const MOON_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></svg>`;
+const chosenTheme = () => document.documentElement.dataset.theme || null;
+const isDark = () => (chosenTheme() ?? (deviceDark.matches ? "dark" : "light")) === "dark";
+function showTheme(){
+  const label = isDark() ? "Switch to light mode" : "Switch to dark mode";
+  const btn = $("#themeBtn");
+  btn.innerHTML = isDark() ? SUN_ICON : MOON_ICON;
+  btn.title = label; btn.setAttribute("aria-label", label);
+  $("#themeColor").content = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+}
+// "light" or "dark" pins this device; null goes back to following the device setting.
+function setTheme(theme){
+  try { theme ? localStorage.setItem(THEME_KEY, theme) : localStorage.removeItem(THEME_KEY); } catch(e) { /* still applies for this visit */ }
+  if (theme) document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme;
+  showTheme();
+}
+$("#themeBtn").onclick = () => setTheme(isDark() ? "light" : "dark");
+deviceDark.addEventListener("change", showTheme);
+showTheme();
+
+function toast(msg, ms=1800){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),ms); }
+
+/* ---------- Google Calendar & ICS ---------- */
+function pad(n){return String(n).padStart(2,"0")}
+function fmtLocal(d){return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"T"+pad(d.getHours())+pad(d.getMinutes())+"00"}
+function fmtDay(d){return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())}
+function eventRange(t){
+  const date = t.date || today();
+  if (t.time){
+    const start = new Date(date+"T"+t.time);
+    const end = new Date(start.getTime() + (Number(t.dur)||30)*60000);
+    return {allDay:false, start, end};
+  }
+  const start = new Date(date+"T00:00"); const end = new Date(start); end.setDate(end.getDate()+1);
+  return {allDay:true, start, end};
+}
+function details(t){ const b=board(t.boardId); return (t.notes? t.notes+"\n\n" : "") + `Eisenhower: Q${t.q} · ${Q[t.q].name} (${Q[t.q].sub})` + (b? `\nBoard: ${b.name}`:""); }
+function gcalUrl(t){
+  const r = eventRange(t);
+  const dates = r.allDay ? fmtDay(r.start)+"/"+fmtDay(r.end) : fmtLocal(r.start)+"/"+fmtLocal(r.end);
+  const p = new URLSearchParams({action:"TEMPLATE", text:t.title, dates, details:details(t)});
+  if (!r.allDay) p.set("ctz", Intl.DateTimeFormat().resolvedOptions().timeZone);
+  return "https://calendar.google.com/calendar/render?" + p.toString();
+}
+function openGcal(t){ window.open(gcalUrl(t), "_blank", "noopener"); }
+function icsEscape(s){return String(s).replace(/\\/g,"\\\\").replace(/\n/g,"\\n").replace(/[,;]/g,m=>"\\"+m)}
+function downloadICS(list){
+  const lines = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Quadrant//Planner//EN","CALSCALE:GREGORIAN"];
+  const stamp = new Date().toISOString().replace(/[-:]/g,"").split(".")[0]+"Z";
+  list.forEach(t=>{
+    const r = eventRange(t);
+    lines.push("BEGIN:VEVENT","UID:"+t.id+"@quadrant","DTSTAMP:"+stamp,
+      r.allDay ? "DTSTART;VALUE=DATE:"+fmtDay(r.start) : "DTSTART:"+fmtLocal(r.start),
+      r.allDay ? "DTEND;VALUE=DATE:"+fmtDay(r.end) : "DTEND:"+fmtLocal(r.end),
+      "SUMMARY:"+icsEscape(t.title),"DESCRIPTION:"+icsEscape(details(t)),"CATEGORIES:Q"+t.q+" "+Q[t.q].name,"END:VEVENT");
+  });
+  lines.push("END:VCALENDAR");
+  const blob = new Blob([lines.join("\r\n")], {type:"text/calendar"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = list.length===1 ? list[0].title.replace(/[^\w-]+/g,"_").slice(0,40)+".ics" : "quadrant-tasks.ics";
+  a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+}
+
+/* ---------- Reminders ---------- */
+const REMIND_CHANNELS = ["phone", "email"];
+const CHANNEL_LABELS = {phone:"📱 Phone", email:"✉️ Email"};
+const REMIND_BEFORE_LABELS = {0:"At the deadline", 15:"15 minutes before", 60:"1 hour before", 1440:"1 day before"};
+const REMIND_AT_OPTION = "at";
+const hasReminder = t => !t.done && t.remindBy.length > 0 && Boolean(t.remindAt || t.date);
+function fmtRemindAt(value){ return new Date(value).toLocaleString(undefined, {weekday:"short", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"}); }
+function reminderSummary(t){
+  if (!t.remindBy.length) return t.remindAt || t.date ? "Pick 📱 Phone and/or ✉️ Email to get this reminder." : "No reminder.";
+  const how = t.remindBy.join(" and ");
+  if (t.remindAt) return `Reminds by ${how} on ${fmtRemindAt(t.remindAt)}.`;
+  if (!t.date) return `Set a date or pick a specific time to get reminded by ${how}.`;
+  const when = t.remindBefore === 0 ? "at the deadline" : `${REMIND_BEFORE_LABELS[t.remindBefore].toLowerCase()} the deadline`;
+  return `Reminds by ${how} ${when}${t.time ? "" : " (date-only tasks are due at 09:00)"}.`;
+}
+// The next whole hour on this device, as an <input type="datetime-local"> value.
+function nextWholeHour(){
+  const d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1);
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
+}
+const suggestedRemindAt = t => (t.date ? `${t.date}T${t.time || "09:00"}` : nextWholeHour());
+
+/* ---------- Phone notifications and reminder setup ---------- */
+let pushInfo = {publicKey:"", emailConfigured:false};  // what the server has set up
+let deviceNotificationsOn = false;                     // whether this browser has a push subscription
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+async function currentSubscription(){
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+async function refreshPushInfo(){
+  try { pushInfo = await sync.requestJson("/api/push/key"); } catch(e) { /* keep the last known setup */ }
+  try { deviceNotificationsOn = Boolean(await currentSubscription()); } catch(e) { deviceNotificationsOn = false; }
+}
+// What still stands between the chosen channels and a delivered reminder.
+function reminderWarnings(t){
+  const warnings = [];
+  if (t.remindBy.includes("phone") && !deviceNotificationsOn) warnings.push("Phone notifications are off on this device. Turn them on in ⋯ → Reminders & notifications.");
+  if (t.remindBy.includes("email") && !pushInfo.emailConfigured) warnings.push("Email reminders aren't set up yet.");
+  return warnings;
+}
+function base64UrlToBytes(text){
+  const binary = atob(text.replace(/-/g,"+").replace(/_/g,"/") + "===".slice((text.length+3)%4));
+  return Uint8Array.from(binary, c=>c.charCodeAt(0));
+}
+async function turnOnNotifications(){
+  if (await Notification.requestPermission() !== "granted") return toast("Notifications weren't allowed");
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:base64UrlToBytes(pushInfo.publicKey)});
+  await sync.requestJson("/api/push/subscribe", {method:"POST", body:sub.toJSON()});
+  deviceNotificationsOn = true;
+  toast("Notifications are on for this device");
+}
+async function turnOffNotifications(){
+  const sub = await currentSubscription();
+  if (sub){ await sync.requestJson("/api/push/subscribe", {method:"DELETE", body:{endpoint:sub.endpoint}}); await sub.unsubscribe(); }
+  deviceNotificationsOn = false;
+  toast("Notifications are off for this device");
+}
+async function sendTestNotification(){
+  const {delivered} = await sync.requestJson("/api/push/test", {method:"POST"});
+  toast(delivered ? `Test sent to ${delivered} device${delivered===1?"":"s"}` : "No device accepted the test. Turn notifications off and on again.", 4000);
+}
+function phoneStatus(){
+  if (!pushSupported()) return {actions:[], text: isIos() && !isStandalone()
+    ? "On iPhone, notifications only work in the home-screen app: tap Share → Add to Home Screen, open Quadrant from there, then come back here."
+    : "This browser can't show notifications."};
+  if (!pushInfo.publicKey) return {actions:[], text:"Phone notifications aren't set up on the server yet (the VAPID keys are missing)."};
+  if (Notification.permission==="denied") return {actions:[], text:"Notifications are blocked for this site. Allow them in the browser's site settings, then come back."};
+  if (deviceNotificationsOn) return {text:"On for this device.", actions:[{id:"nTest", label:"Send test", fn:sendTestNotification}, {id:"nOff", label:"Turn off", fn:turnOffNotifications}]};
+  return {text:"Off for this device.", actions:[{id:"nOn", label:"Turn on", primary:true, fn:turnOnNotifications}]};
+}
+function quadrantDefaultText(q){
+  const {remindBy, remindBefore} = QuadrantSync.reminderDefaults(q);
+  if (!remindBy.length) return "No reminder";
+  const how = remindBy.join(" and ");
+  return `${how[0].toUpperCase()}${how.slice(1)}, ${REMIND_BEFORE_LABELS[remindBefore].toLowerCase()}`;
+}
+const quadrantLegend = () => `<ul class="qlegend">${[1,2,3,4].map(q => `<li style="--qc:${Q[q].c}"><span class="qbadge">${q}</span><b>${Q[q].name}</b><span class="qdesc">${esc(quadrantDefaultText(q))}</span></li>`).join("")}</ul>`;
+async function openNotifications(){
+  await refreshPushInfo();
+  const phone = phoneStatus();
+  const email = pushInfo.emailConfigured
+    ? "Reminder emails go to the owner's address."
+    : "Not set up yet. Add the RESEND_API_KEY and REMINDER_EMAIL secrets to the Worker, as the README describes.";
+  $("#sheet").innerHTML = `<h2>Reminders &amp; notifications</h2>
+    <div class="nsec"><h3>Phone notifications</h3><p>${esc(phone.text)}</p>
+      ${phone.actions.length ? `<div class="btns">${phone.actions.map(a=>`<button class="btn ${a.primary?"primary":""}" id="${a.id}">${esc(a.label)}</button>`).join("")}</div>` : ""}</div>
+    <div class="nsec"><h3>Email</h3><p>${esc(email)}</p></div>
+    <div class="nsec"><h3>Google Calendar</h3><p>The 📆 button on a task adds it to Google Calendar, which alerts you with your calendar's default notification. Reminder emails include the same link.</p></div>
+    <div class="nsec"><h3>Reminders for new tasks</h3><p>Each quadrant starts tasks with its own reminder. Moving a task brings the new quadrant's reminder unless you changed it.</p>${quadrantLegend()}</div>
+    <div class="btns"><button class="btn primary" id="nClose">Done</button></div>`;
+  phone.actions.forEach(a => { $("#"+a.id).onclick = async () => {
+    try { await a.fn(); } catch(err) { toast(err.message || "That didn't work", 4000); }
+    openNotifications();
+  }; });
+  $("#nClose").onclick = closeSheet;
+  openSheet();
+}
+
+/* ---------- Account: sign-out, password and access tokens for AI assistants ---------- */
+const fmtShortDate = ms => new Date(ms).toLocaleDateString(undefined, {year:"numeric", month:"short", day:"numeric"});
+async function requestOrToast(path, init){
+  try { return await sync.requestJson(path, init); }
+  catch(err) {
+    if (err instanceof QuadrantSync.Unauthorized){ closeSheet(); sync.clearToken(); showLogin("You've been signed out. Sign in again."); }
+    else toast(err.message, 4000);
+    return null;
+  }
+}
+function openSetupFromAccount(){
+  $("#sheet").innerHTML = `<h2>Account</h2>
+    <div class="nsec"><h3>Your own sign-in</h3><p>Quadrant still opens with the old shared password. Set up your own email and password instead. Afterwards the shared password stops working, and AI assistants need an access token from this screen.</p>
+      <div class="btns"><button class="btn primary" id="aSetup">Set up sign-in</button></div></div>`;
+  $("#aSetup").onclick = () => { closeSheet(); setLoginMode("setup"); };
+  openSheet();
+}
+async function openAccount(newToken){
+  const status = await requestOrToast("/api/account/status");
+  if (!status) return;
+  if (status.setupNeeded) return openSetupFromAccount();
+  const info = await requestOrToast("/api/account");
+  if (!info) return;
+  const mcpCommand = token => `claude mcp add --scope user --transport http quadrant ${location.origin}/mcp --header "Authorization: Bearer ${token}"`;
+  $("#sheet").innerHTML = `<h2>Account</h2>
+    <div class="nsec"><h3>Signed in as ${esc(info.email)}</h3>
+      <div class="btns"><button class="btn" id="aPassword">Change password</button><button class="btn" id="aSignOut">Sign out</button></div></div>
+    <div class="nsec"><h3>AI assistants</h3><p>An access token lets Claude Code, Gemini or another MCP client use your tasks. It's shown once, so copy it straight away.</p>
+      ${newToken ? `<div class="tokenbox"><code id="aNewToken">${esc(newToken)}</code><button class="btn small" id="aCopy">Copy</button></div>
+        <p class="tokenhint">For Claude Code, run: <code>${esc(mcpCommand(newToken))}</code></p>` : ""}
+      <ul class="plainlist">${info.tokens.map(t => `<li><span class="grow">${esc(t.label)}<small>Created ${esc(fmtShortDate(t.created))}</small></span><button class="btn small danger" data-revoke="${esc(t.id)}">Revoke</button></li>`).join("")}</ul>
+      <form class="tokenform" id="aTokenForm"><input id="aTokenLabel" placeholder="Where you'll use it, e.g. Claude Code" maxlength="60" aria-label="Token name"><button class="btn">Create token</button></form></div>
+    <div class="btns"><button class="btn primary" id="aDone">Done</button></div>`;
+  $("#aDone").onclick = closeSheet;
+  $("#aPassword").onclick = openChangePassword;
+  $("#aSignOut").onclick = async () => {
+    await requestOrToast("/api/account/logout", {method:"POST", body:{}});
+    sync.clearToken(); location.reload();
+  };
+  if (newToken) $("#aCopy").onclick = () => navigator.clipboard?.writeText(newToken).then(() => toast("Token copied"), () => toast("Select the token and copy it"));
+  $("#aTokenForm").onsubmit = async e => {
+    e.preventDefault();
+    const created = await requestOrToast("/api/account/tokens", {method:"POST", body:{label:$("#aTokenLabel").value}});
+    if (created) openAccount(created.token);
+  };
+  $("#sheet").querySelectorAll("[data-revoke]").forEach(b => { b.onclick = async () => {
+    if (!await askConfirm("Revoke this token?", "Anything still using it loses access to your tasks.", "Revoke")) return openAccount();
+    if (await requestOrToast(`/api/account/tokens/${encodeURIComponent(b.dataset.revoke)}`, {method:"DELETE"})) toast("Token revoked");
+    openAccount();
+  }; });
+  openSheet();
+}
+function openChangePassword(){
+  $("#sheet").innerHTML = `<h2>Change password</h2>
+    <div class="field"><label for="pCurrent">Current password</label><input id="pCurrent" type="password" autocomplete="current-password"></div>
+    <div class="field"><label for="pNext">New password (at least 10 characters)</label><input id="pNext" type="password" autocomplete="new-password"></div>
+    <div class="field"><label for="pNext2">Repeat new password</label><input id="pNext2" type="password" autocomplete="new-password"></div>
+    <p class="tokenhint">Other signed-in devices will need to sign in again. Access tokens keep working.</p>
+    <div class="btns"><button class="btn" id="pCancel">Cancel</button><button class="btn primary" id="pSave">Change password</button></div>`;
+  $("#pCancel").onclick = () => openAccount();
+  $("#pSave").onclick = async () => {
+    if ($("#pNext").value !== $("#pNext2").value) return toast("The new passwords don't match");
+    const done = await requestOrToast("/api/account/password", {method:"POST", body:{current:$("#pCurrent").value, next:$("#pNext").value}});
+    if (done){ toast("Password changed"); openAccount(); }
+  };
+  openSheet(); setTimeout(() => $("#pCurrent").focus(), 50);
+}
+
+/* ---------- Daily backups ---------- */
+async function restoreBackup(date){
+  const data = QuadrantSync.normalizeData(await requestOrToast(`/api/backups/${date}`));
+  if (!data || !data.boards.length) return toast("That backup couldn't be read");
+  const taskCount = `${data.tasks.length} task${data.tasks.length===1?"":"s"}`;
+  if (!await askConfirm(`Restore the backup from ${date}?`, `All matrices and tasks on every device are replaced with this backup (${data.boards.length} matrices, ${taskCount}).`, "Restore")) return;
+  S.boards = data.boards; S.tasks = data.tasks;
+  render(); toast(`Restored the backup from ${date}`);
+}
+async function downloadBackup(date){
+  const data = await requestOrToast(`/api/backups/${date}`);
+  if (!data) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:"application/json"}));
+  a.download = `quadrant-backup-${date}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+async function openBackups(){
+  const result = await requestOrToast("/api/backups");
+  if (!result) return;
+  const body = !result.configured
+    ? `<p>Daily backups aren't set up on the server yet. The README explains how to turn them on.</p>`
+    : result.backups.length
+      ? `<p>A copy of all matrices and tasks is saved every night, and the last 30 days are kept.</p>
+         <ul class="plainlist">${result.backups.map(b => `<li><span class="grow">${esc(fmtShortDate(`${b.date}T12:00`))}<small>${Math.max(1, Math.round(b.size/1024))} KB</small></span>
+           <button class="btn small" data-download="${esc(b.date)}">Download</button><button class="btn small" data-restore="${esc(b.date)}">Restore</button></li>`).join("")}</ul>`
+      : `<p>The first backup is saved tonight at 03:00 UTC. A copy is then saved every night, and the last 30 days are kept.</p>`;
+  $("#sheet").innerHTML = `<h2>Backups</h2><div class="nsec">${body}</div><div class="btns"><button class="btn primary" id="bDone">Done</button></div>`;
+  $("#bDone").onclick = closeSheet;
+  $("#sheet").querySelectorAll("[data-download]").forEach(b => { b.onclick = () => downloadBackup(b.dataset.download); });
+  $("#sheet").querySelectorAll("[data-restore]").forEach(b => { b.onclick = () => restoreBackup(b.dataset.restore); });
+  openSheet();
+}
+
+/* ---------- Rendering ---------- */
+function metaTags(t, showBoard){
+  const out = [];
+  if (showBoard){ const b = board(t.boardId); if (b) out.push(`<span class="tag">${esc(b.name)}</span>`); }
+  if (t.date){
+    const late = !t.done && t.date < today();
+    const d = new Date(t.date+"T00:00");
+    const label = t.date===today() ? "Today" : d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
+    out.push(`<span class="tag ${late?"late":""}">${label}${t.time?", "+esc(t.time):""}</span>`);
+  }
+  if (hasReminder(t)) out.push(`<span class="tag" title="${esc(reminderSummary(t))}">🔔</span>`);
+  if (t.notes) out.push(`<span class="tag">📝</span>`);
+  return out.join("");
+}
+function sortTasks(arr){
+  return arr.slice().sort((a,b)=> (a.done-b.done) || ((a.date||"9999")+(a.time||"99")).localeCompare((b.date||"9999")+(b.time||"99")) || a.created-b.created);
+}
+function renderBoards(){
+  const counts = id => S.tasks.filter(t=>t.boardId===id && !t.done).length;
+  let h = "";
+  if (S.view==="list") h += `<button class="board ${S.listBoard==="all"?"on":""}" data-board="all">All boards <span class="n">${S.tasks.filter(t=>!t.done).length}</span></button>`;
+  S.boards.forEach(b=>{
+    const on = S.view==="list" ? S.listBoard===b.id : S.active===b.id;
+    h += `<button class="board ${on?"on":""}" data-board="${esc(b.id)}">${esc(b.name)} <span class="n">${counts(b.id)}</span></button>`;
+  });
+  h += `<button class="board add" id="addBoard">+ New matrix</button>`;
+  $("#boards").innerHTML = h;
+}
+function renderMatrix(){
+  const tasks = S.tasks.filter(t=>t.boardId===S.active);
+  let h = `<div class="axis"><i></i><span>Urgent</span><span>Not urgent</span></div>
+  <div class="matrix-wrap"><div class="vaxis"><span>Important</span><span>Not important</span></div><div class="matrix">`;
+  [1,2,3,4].forEach(q=>{
+    const list = sortTasks(tasks.filter(t=>t.q===q));
+    const open = list.filter(t=>!t.done).length;
+    h += `<section class="quad" data-q="${q}" style="--qc:${Q[q].c};--qs:${Q[q].s}">
+      <div class="qhead"><div class="qbadge">${q}</div><div><div class="qtitle">${Q[q].name}</div><div class="qsub">${Q[q].sub}</div></div><span class="qcount">${open}</span></div>
+      <div class="qlist">${list.length? list.map(t=>cardHTML(t)).join("") : `<div class="empty">Drop or add tasks here</div>`}</div>
+      <form class="qadd" data-q="${q}"><input placeholder="+ Add a task" enterkeyhint="done" aria-label="Quick add"></form>
+    </section>`;
+  });
+  h += `</div></div>`;
+  $("#main").innerHTML = h;
+}
+function cardHTML(t){
+  return `<div class="card ${t.done?"done":""}" draggable="true" data-id="${esc(t.id)}">
+    <button class="check ${t.done?"on":""}" data-act="toggle" aria-label="Done"></button>
+    <div class="cbody" data-act="edit"><div class="ct">${esc(t.title)}</div><div class="cmeta">${metaTags(t,false)}</div></div>
+    <div class="cact">
+      <a class="mini hide-m" href="${esc(gcalUrl(t))}" target="_blank" rel="noopener" title="Add to Google Calendar" style="text-decoration:none">📆</a>
+      <button class="mini" data-act="menu" title="More">⋮</button>
+    </div></div>`;
+}
+// How the open tasks split across the quadrants: one bar, each segment as wide as its share.
+function spreadHTML(open){
+  const counts = [1,2,3,4].map(n => ({n, count: open.filter(t=>t.q===n).length}));
+  const bar = open.length
+    ? counts.filter(c=>c.count).map(c=>`<button data-jump="${c.n}" style="--qc:${Q[c.n].c};flex:${c.count}" aria-label="${Q[c.n].name}: ${c.count} open"></button>`).join("")
+    : "";
+  const legend = counts.map(c=>`<button data-jump="${c.n}" style="--qc:${Q[c.n].c}"><i></i>${Q[c.n].name} <b>${c.count}</b></button>`).join("");
+  return `<div class="spread"><div class="bar" role="img" aria-label="Open tasks by quadrant">${bar}</div><div class="legend">${legend}</div></div>`;
+}
+function renderList(){
+  const q = (S.search||"").toLowerCase();
+  let tasks = S.tasks.filter(t => S.listBoard==="all" || t.boardId===S.listBoard);
+  const statsBase = tasks;
+  if (S.listStatus==="open") tasks = tasks.filter(t=>!t.done);
+  if (S.listStatus==="done") tasks = tasks.filter(t=>t.done);
+  if (q) tasks = tasks.filter(t => (t.title+" "+t.notes).toLowerCase().includes(q));
+  const showBoard = S.listBoard==="all";
+  let h = spreadHTML(statsBase.filter(t=>!t.done)) + `
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Search tasks…" value="${esc(S.search||"")}">
+    <select id="status"><option value="open">Open</option><option value="done">Completed</option><option value="all">All</option></select>
+    <select id="sort"><option value="due">By quadrant, then due date</option><option value="flat">One list, by due date</option></select>
+    <button class="btn" id="exportIcs" title="Download visible tasks as .ics">Export .ics</button>
+  </div>`;
+  const row = t => `<div class="row ${t.done?"done":""}" data-id="${esc(t.id)}" style="--qc:${Q[t.q].c}">
+      <button class="check ${t.done?"on":""}" data-act="toggle" aria-label="Done"></button>
+      <div class="ct" data-act="edit">${esc(t.title)}</div>
+      <div class="rowside"><div class="cmeta">${metaTags(t,showBoard)}</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <div class="dots">${[1,2,3,4].map(n=>`<button class="dot ${t.q===n?"on":""}" style="background:${Q[n].c}" data-move="${n}" title="Move to Q${n} · ${Q[n].name}">${n}</button>`).join("")}</div>
+          <a class="mini" href="${esc(gcalUrl(t))}" target="_blank" rel="noopener" title="Add to Google Calendar" style="text-decoration:none">📆</a>
+        </div></div></div>`;
+  if (!tasks.length) h += `<div class="rows"><div class="empty">No tasks match.</div></div>`;
+  else if (S.listSort==="flat") h += `<div class="rows">${sortTasks(tasks).map(row).join("")}</div>`;
+  else [1,2,3,4].forEach(n=>{
+    const g = sortTasks(tasks.filter(t=>t.q===n)); if (!g.length) return;
+    h += `<div class="group" id="g${n}" style="--qc:${Q[n].c};--qs:${Q[n].s}"><div class="ghead"><div class="qbadge">${n}</div><h3>${Q[n].name}</h3><span class="gsub">${Q[n].sub}</span><span class="qcount">${g.length}</span></div><div class="rows">${g.map(row).join("")}</div></div>`;
+  });
+  $("#main").innerHTML = h;
+  $("#status").value = S.listStatus; $("#sort").value = S.listSort;
+}
+function render(){
+  $("#vMatrix").classList.toggle("on", S.view==="matrix");
+  $("#vList").classList.toggle("on", S.view==="list");
+  if (!board(S.active)) S.active = S.boards[0].id;
+  if (S.listBoard!=="all" && !board(S.listBoard)) S.listBoard = "all";
+  renderBoards();
+  S.view==="matrix" ? renderMatrix() : renderList();
+  save();
+}
+
+/* ---------- Task editor ---------- */
+function openEditor(t){
+  const isNew = !t;
+  t = t ? {...t} : newTask({boardId: S.view==="list" && S.listBoard!=="all" ? S.listBoard : S.active, q:openEditor.q||1, title:""});
+  openEditor.q = null;
+  const sh = $("#sheet");
+  sh.innerHTML = `<h2>${isNew?"New task":"Edit task"}</h2>
+    <div class="field"><label>Task</label><input id="fTitle" value="${esc(t.title)}" placeholder="What needs doing?" autocomplete="off"></div>
+    <div class="field"><label>Quadrant</label><div class="qpick">${[1,2,3,4].map(n=>`<button type="button" data-q="${n}" class="${t.q===n?"on":""}" style="--qc:${Q[n].c};--qs:${Q[n].s}">${Q[n].name}<small>${Q[n].sub}</small></button>`).join("")}</div></div>
+    <div class="field"><label>Matrix</label><select id="fBoard">${S.boards.map(b=>`<option value="${esc(b.id)}" ${b.id===t.boardId?"selected":""}>${esc(b.name)}</option>`).join("")}</select></div>
+    <div class="grid3">
+      <div class="field"><label>Date</label><input id="fDate" type="date" value="${esc(t.date)}"></div>
+      <div class="field"><label>Time</label><input id="fTime" type="time" value="${esc(t.time)}"></div>
+      <div class="field"><label>Minutes</label><input id="fDur" type="number" min="5" step="5" value="${t.dur||30}"></div>
+    </div>
+    <div class="field remind" id="fRemind"><label>Remind me</label>
+      <div class="chips">${REMIND_CHANNELS.map(c=>`<button type="button" class="chip" data-ch="${c}">${CHANNEL_LABELS[c]}</button>`).join("")}</div>
+      <div class="remindwhen">
+        <select id="fWhen" aria-label="When to remind">${Object.entries(REMIND_BEFORE_LABELS).map(([m,label])=>`<option value="${m}">${label}</option>`).join("")}<option value="${REMIND_AT_OPTION}">At a specific time…</option></select>
+        <input id="fRemindAt" type="datetime-local" aria-label="Reminder time">
+      </div>
+      <div id="fRemindHint" aria-live="polite"></div>
+    </div>
+    <div class="field"><label>Notes</label><textarea id="fNotes" placeholder="Details, links…">${esc(t.notes)}</textarea></div>
+    <div class="btns">
+      <a class="btn gcal" id="fGcal" href="#" target="_blank" rel="noopener" style="text-decoration:none">📆 Google Calendar</a>
+      <button class="btn" id="fIcs" title="Apple / Outlook">⬇ .ics</button>
+      ${isNew?"":`<button class="btn danger" id="fDel">Delete</button>`}
+      <button class="btn primary" id="fSave">${isNew?"Add task":"Save"}</button>
+    </div>`;
+  const refreshReminder = () => {
+    const hasDate = Boolean($("#fDate").value);
+    sh.querySelectorAll(".chip").forEach(b=>b.classList.toggle("on", t.remindBy.includes(b.dataset.ch)));
+    const when = $("#fWhen"), at = $("#fRemindAt");
+    [...when.options].forEach(o=>{ if (o.value!==REMIND_AT_OPTION) o.disabled = !hasDate; });
+    when.value = t.remindAt ? REMIND_AT_OPTION : String(t.remindBefore);
+    at.hidden = !t.remindAt; at.value = t.remindAt;
+    const current = {...t, date:$("#fDate").value, time:$("#fTime").value};
+    $("#fRemind").style.cssText = `--qc:${Q[t.q].c};--qs:${Q[t.q].s}`;
+    $("#fRemindHint").innerHTML = `<p class="rsum">${esc(reminderSummary(current))}</p>`
+      + `<ul class="rwarn">${reminderWarnings(current).map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`;
+  };
+  sh.querySelectorAll(".qpick button").forEach(b=>b.onclick=()=>{ moveTask(t, +b.dataset.q); sh.querySelectorAll(".qpick button").forEach(x=>x.classList.toggle("on",x===b)); refreshReminder(); });
+  sh.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{
+    const ch = b.dataset.ch, on = t.remindBy.includes(ch);
+    t.remindBy = REMIND_CHANNELS.filter(c => c===ch ? !on : t.remindBy.includes(c));
+    refreshReminder();
+  });
+  $("#fWhen").onchange = e => {
+    if (e.target.value===REMIND_AT_OPTION) t.remindAt = suggestedRemindAt({...t, date:$("#fDate").value, time:$("#fTime").value});
+    else { t.remindBefore = +e.target.value; t.remindAt = ""; }
+    refreshReminder();
+  };
+  $("#fRemindAt").onchange = e => { t.remindAt = e.target.value; refreshReminder(); };
+  ["#fDate","#fTime"].forEach(id => $(id).addEventListener("input", refreshReminder));
+  refreshReminder();
+  const collect = () => { t.title=$("#fTitle").value.trim(); t.boardId=$("#fBoard").value; t.date=$("#fDate").value; t.time=$("#fTime").value; t.dur=Math.round(+$("#fDur").value)||30; t.notes=$("#fNotes").value.trim(); return t; };
+  const commit = () => {
+    collect(); if (!t.title){ $("#fTitle").focus(); toast("Give the task a name"); return false; }
+    const i = S.tasks.findIndex(x=>x.id===t.id); i>=0 ? S.tasks[i]=t : S.tasks.push(t);
+    if (S.view==="matrix") S.active = t.boardId;
+    return true;
+  };
+  $("#fSave").onclick = () => { if (commit()){ closeSheet(); render(); toast(isNew?"Task added":"Saved"); } };
+  $("#fGcal").onclick = e => { if (!commit()){ e.preventDefault(); return; } e.currentTarget.href = gcalUrl(t); render(); toast("Opening Google Calendar…"); };
+  $("#fIcs").onclick = () => { if (commit()){ render(); downloadICS([t]); } };
+  if (!isNew) $("#fDel").onclick = () => removeTask(t.id, true);
+  $("#fTitle").onkeydown = e => { if (e.key==="Enter") $("#fSave").click(); };
+  openSheet(); if (isNew) setTimeout(()=>$("#fTitle").focus(), 50);
+}
+function removeTask(id, fromSheet){
+  const t = task(id); if (!t) return;
+  const idx = S.tasks.indexOf(t); S.tasks.splice(idx,1);
+  if (fromSheet) closeSheet(); render();
+  showUndo(`Deleted "${t.title.slice(0,24)}"`, ()=>{ S.tasks.splice(idx,0,t); render(); });
+}
+function showUndo(msg, undo){
+  const tt=$("#toast"); tt.innerHTML = esc(msg)+` · <u style="pointer-events:auto;cursor:pointer" id="undo">Undo</u>`; tt.style.pointerEvents="auto"; tt.classList.add("show");
+  $("#undo").onclick = ()=>{ undo(); tt.classList.remove("show"); };
+  clearTimeout(toast._t); toast._t=setTimeout(()=>{tt.classList.remove("show"); tt.style.pointerEvents="none";},4000);
+}
+function askText(title, value, label){
+  return new Promise(res=>{
+    $("#sheet").innerHTML = `<h2>${esc(title)}</h2><div class="field"><label>${esc(label||"Name")}</label><input id="aIn" value="${esc(value||"")}" autocomplete="off"></div><div class="btns"><button class="btn" id="aNo">Cancel</button><button class="btn primary" id="aOk">OK</button></div>`;
+    const done = v => { closeSheet(); res(v); };
+    $("#aOk").onclick = () => done($("#aIn").value.trim() || null);
+    $("#aNo").onclick = () => done(null);
+    $("#aIn").onkeydown = e => { if (e.key==="Enter") $("#aOk").click(); };
+    openSheet(); setTimeout(()=>{ const i=$("#aIn"); i.focus(); i.select(); }, 50);
+  });
+}
+function askConfirm(title, msg, okLabel){
+  return new Promise(res=>{
+    $("#sheet").innerHTML = `<h2>${esc(title)}</h2><p style="color:var(--muted);margin:0">${esc(msg)}</p><div class="btns"><button class="btn" id="aNo">Cancel</button><button class="btn primary" id="aOk" style="background:var(--q1);border-color:var(--q1)">${esc(okLabel||"Delete")}</button></div>`;
+    $("#aOk").onclick = () => { closeSheet(); res(true); };
+    $("#aNo").onclick = () => { closeSheet(); res(false); };
+    openSheet();
+  });
+}
+// Every sheet gets a close button, whichever function filled it.
+function openSheet(){
+  const sheet = $("#sheet");
+  if (!sheet.querySelector(".sheet-close")) sheet.insertAdjacentHTML("afterbegin", `<button type="button" class="sheet-close" aria-label="Close">✕</button>`);
+  sheet.querySelector(".sheet-close").onclick = closeSheet;
+  $("#scrim").classList.add("open");
+}
+function closeSheet(){ $("#scrim").classList.remove("open"); }
+$("#scrim").addEventListener("mousedown", e=>{ if (e.target.id==="scrim") closeSheet(); });
+document.addEventListener("keydown", e=>{ if (e.key==="Escape"){ closeSheet(); closeMenu(); } });
+
+/* ---------- Menus ---------- */
+function openMenu(anchor, items){
+  const m = $("#menu");
+  m.innerHTML = items.map((it,i)=> it==="-" ? `<hr style="border:0;border-top:1px solid var(--line);margin:4px 0">` : it.href ? `<a data-i="${i}" href="${esc(it.href)}" target="_blank" rel="noopener" style="display:block;padding:9px 12px;border-radius:8px;font-size:14px;color:inherit;text-decoration:none">${it.label}</a>` : `<button data-i="${i}" ${it.color?`style="color:${it.color}"`:""}>${it.label}</button>`).join("");
+  m.classList.add("open");
+  const r = anchor.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(innerWidth-mw-8, r.right-mw))+"px";
+  m.style.top = (r.bottom+mh+8 > innerHeight ? Math.max(8, r.top-mh-4) : r.bottom+4)+"px";
+  m.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ closeMenu(); items[+b.dataset.i].fn?.(); });
+}
+function closeMenu(){ $("#menu").classList.remove("open"); }
+document.addEventListener("click", e=>{ if (!e.target.closest("#menu") && !e.target.closest("[data-act=menu]") && !e.target.closest("#moreBtn") && !e.target.closest("[data-board]")) closeMenu(); });
+
+function taskMenu(anchor, t){
+  const moves = [1,2,3,4].filter(n=>n!==t.q).map(n=>({label:`Move to ${Q[n].name}`, color:Q[n].c, fn:()=>{moveTask(t, n); render(); toast(`Moved to ${Q[n].name}`);} }));
+  const others = S.boards.filter(b=>b.id!==t.boardId).map(b=>({label:`Move to “${esc(b.name)}”`, fn:()=>{t.boardId=b.id; render(); toast(`Moved to ${b.name}`);} }));
+  openMenu(anchor, [
+    {label:"✏️ Edit", fn:()=>openEditor(t)},
+    {label:"📆 Add to Google Calendar", href:gcalUrl(t)},
+    {label:"⬇ Download .ics", fn:()=>downloadICS([t])},
+    "-", ...moves, ...(others.length?["-",...others]:[]),
+    "-", {label:"🗑 Delete", color:"var(--q1)", fn:()=>removeTask(t.id)},
+  ]);
+}
+function boardMenu(anchor, b){
+  openMenu(anchor, [
+    {label:"Rename", fn:async()=>{ const n=await askText("Rename matrix", b.name); if (n){ b.name=n; render(); } }},
+    {label:"Duplicate (open tasks)", fn:()=>{ const nb={id:uid(),name:b.name+" copy"}; S.boards.push(nb); S.tasks.filter(t=>t.boardId===b.id&&!t.done).forEach(t=>S.tasks.push({...t,id:uid(),boardId:nb.id})); S.active=nb.id; render(); }},
+    {label:"Clear completed", fn:()=>{ S.tasks=S.tasks.filter(t=>!(t.boardId===b.id&&t.done)); render(); toast("Cleared"); }},
+    {label:"Delete matrix", color:"var(--q1)", fn:async()=>{
+      if (S.boards.length===1) return toast("Keep at least one matrix");
+      if (!await askConfirm("Delete matrix?", `“${b.name}” and its ${S.tasks.filter(t=>t.boardId===b.id).length} tasks will be removed.`)) return;
+      S.boards=S.boards.filter(x=>x!==b); S.tasks=S.tasks.filter(t=>t.boardId!==b.id); render(); }},
+  ]);
+}
+
+/* ---------- Events ---------- */
+$("#vMatrix").onclick = () => { S.view="matrix"; render(); };
+$("#vList").onclick = () => { S.view="list"; render(); };
+$("#fab").onclick = () => openEditor();
+$("#moreBtn").onclick = e => openMenu(e.currentTarget, [
+  {label:"🔔 Reminders & notifications", fn:openNotifications},
+  {label:"👤 Account", fn:()=>openAccount()},
+  {label:"🗄 Backups", fn:openBackups},
+  ...(chosenTheme() ? [{label:"◐ Match device theme", fn:()=>{ setTheme(null); toast("Following your device's light or dark setting"); }}] : []),
+  "-",
+  {label:"⬇ Export backup (.json)", fn:()=>{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:"application/json"})); a.download="quadrant-backup-"+today()+".json"; a.click(); }},
+  {label:"⬆ Import backup", fn:()=>$("#importFile").click()},
+  ...(readLegacy() ? [{label:"⬆ Add tasks from the old version (this browser)", fn:mergeLegacy}] : []),
+  {label:"📆 Export all open tasks (.ics)", fn:()=>{ const l=S.tasks.filter(t=>!t.done); l.length?downloadICS(l):toast("No open tasks"); }},
+]);
+$("#importFile").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const d = QuadrantSync.normalizeData(JSON.parse(await f.text())); if (!d || !d.boards.length) throw 0; S.boards=d.boards; S.tasks=d.tasks; render(); toast("Imported"); }
+  catch(_) { toast("That file isn't a Quadrant backup"); }
+  e.target.value = "";
+};
+
+$("#boards").addEventListener("click", e=>{
+  if (e.target.closest("#addBoard")){ askText("New matrix", "", "Name (e.g. Side project, Home, Team)").then(n=>{ if (!n) return; const b={id:uid(),name:n}; S.boards.push(b); S.active=b.id; if (S.view==="list") S.listBoard=b.id; render(); }); return; }
+  const btn = e.target.closest("[data-board]"); if (!btn) return;
+  const id = btn.dataset.board;
+  if (S.view==="list"){ S.listBoard=id; render(); return; }
+  if (S.active===id) boardMenu(btn, board(id)); else { S.active=id; render(); }
+});
+$("#boards").addEventListener("contextmenu", e=>{ const btn=e.target.closest("[data-board]"); if (btn && btn.dataset.board!=="all"){ e.preventDefault(); boardMenu(btn, board(btn.dataset.board)); } });
+
+$("#main").addEventListener("click", e=>{
+  const jump = e.target.closest("[data-jump]");
+  if (jump){ const g=document.getElementById("g"+jump.dataset.jump); if (g) g.scrollIntoView({behavior:"smooth"}); else toast("No tasks in that quadrant"); return; }
+  if (e.target.id==="exportIcs"){ const ids=[...document.querySelectorAll(".row[data-id]")].map(r=>r.dataset.id); ids.length?downloadICS(ids.map(task)):toast("No tasks to export"); return; }
+  const el = e.target.closest("[data-id]"); if (!el) return;
+  const t = task(el.dataset.id);
+  const mv = e.target.closest("[data-move]");
+  if (mv){ moveTask(t, +mv.dataset.move); render(); return; }
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (act==="toggle"){ t.done=!t.done; render(); if (t.done) toast("Nice — done ✓"); }
+  else if (act==="edit") openEditor(t);
+  else if (act==="gcal") openGcal(t);
+  else if (act==="menu") taskMenu(e.target.closest("[data-act]"), t);
+});
+$("#main").addEventListener("submit", e=>{
+  e.preventDefault();
+  const f = e.target.closest(".qadd"); const inp = f.querySelector("input"); const title = inp.value.trim(); if (!title) return;
+  S.tasks.push(newTask({boardId:S.active, q:+f.dataset.q, title}));
+  render(); const again = document.querySelector(`.qadd[data-q="${f.dataset.q}"] input`); again && again.focus();
+});
+$("#main").addEventListener("input", e=>{
+  if (e.target.id==="search"){ S.search=e.target.value; const pos=e.target.selectionStart; renderList(); const s=$("#search"); s.focus(); s.setSelectionRange(pos,pos); }
+});
+$("#main").addEventListener("change", e=>{
+  if (e.target.id==="status"){ S.listStatus=e.target.value; render(); }
+  if (e.target.id==="sort"){ S.listSort=e.target.value; render(); }
+});
+$("#main").addEventListener("dblclick", e=>{ const q=e.target.closest(".quad"); if (q && !e.target.closest(".card") && !e.target.closest(".qadd")){ openEditor.q=+q.dataset.q; openEditor(); } });
+
+/* Drag & drop (desktop + touch-capable browsers that support HTML5 DnD) */
+let dragId = null;
+$("#main").addEventListener("dragstart", e=>{ const c=e.target.closest(".card"); if (!c) return; dragId=c.dataset.id; c.classList.add("dragging"); e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain", dragId); });
+$("#main").addEventListener("dragend", e=>{ e.target.closest?.(".card")?.classList.remove("dragging"); document.querySelectorAll(".quad.over").forEach(q=>q.classList.remove("over")); });
+$("#main").addEventListener("dragover", e=>{ const q=e.target.closest(".quad"); if (!q||!dragId) return; e.preventDefault(); document.querySelectorAll(".quad.over").forEach(x=>x!==q&&x.classList.remove("over")); q.classList.add("over"); });
+$("#main").addEventListener("drop", e=>{ const q=e.target.closest(".quad"); if (!q||!dragId) return; e.preventDefault(); const t=task(dragId); const n=+q.dataset.q; if (t && t.q!==n){ moveTask(t, n); toast(`Moved to ${Q[n].name}`); } dragId=null; render(); });
+
+/* Touch: long-press a card to open the move menu */
+let lp;
+$("#main").addEventListener("touchstart", e=>{ const c=e.target.closest(".card"); if (!c||e.target.closest("button")) return; lp=setTimeout(()=>{ navigator.vibrate?.(15); taskMenu(c, task(c.dataset.id)); }, 480); }, {passive:true});
+["touchend","touchmove","touchcancel"].forEach(ev=>$("#main").addEventListener(ev, ()=>clearTimeout(lp), {passive:true}));
+
+sync.token() ? loadFromServer() : showLogin();
+// localhost counts as secure, so notifications can be tried with `wrangler dev`.
+const isSecureOrigin = location.protocol==="https:" || ["localhost","127.0.0.1"].includes(location.hostname);
+if ("serviceWorker" in navigator && isSecureOrigin) navigator.serviceWorker.register("sw.js").catch(()=>{});

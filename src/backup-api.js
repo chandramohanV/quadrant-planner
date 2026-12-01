@@ -1,5 +1,5 @@
 // Backup routes behind sign-in: list the daily backups and download one.
-import { json, error } from "./http.js";
+import { json, error, API_HEADERS } from "./http.js";
 import { listBackups, readBackup, BACKUP_DATE_PATTERN } from "./backup.js";
 
 const LIST_PATH = "/api/backups";
@@ -13,5 +13,5 @@ export async function handleBackupApi(request, pathname, { bucket }) {
   if (!bucket || !BACKUP_DATE_PATTERN.test(date)) return error(404, "Not found");
   const body = await readBackup(bucket, date);
   if (body === null) return error(404, `No backup for ${date}`);
-  return new Response(body, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+  return new Response(body, { headers: { ...API_HEADERS, "Content-Type": "application/json" } });
 }

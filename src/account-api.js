@@ -3,6 +3,8 @@ import { json, error, readJsonRequest } from "./http.js";
 import { hashPassword, verifyPassword, secretsEqual } from "./passwords.js";
 
 const MIN_PASSWORD_LENGTH = 10;
+// Long enough for any passphrase; stops huge bodies from making every sign-in attempt expensive.
+const MAX_PASSWORD_LENGTH = 1024;
 const MAX_FAILED_LOGINS = 5;
 const LOCK_MINUTES = 15;
 const MINUTE_MS = 60 * 1000;
@@ -15,8 +17,19 @@ const WRONG_CREDENTIALS = "Wrong email or password";
 export const PUBLIC_ACCOUNT_PATHS = new Set(["/api/account/status", "/api/account/setup", "/api/account/login"]);
 
 const normalizeEmail = value => (typeof value === "string" ? value.trim().toLowerCase() : "");
-const passwordProblem = value => (typeof value === "string" && value.length >= MIN_PASSWORD_LENGTH
-  ? null : `Use a password of at least ${MIN_PASSWORD_LENGTH} characters`);
+function passwordProblem(value) {
+  if (typeof value !== "string" || value.length < MIN_PASSWORD_LENGTH) return `Use a password of at least ${MIN_PASSWORD_LENGTH} characters`;
+  if (value.length > MAX_PASSWORD_LENGTH) return `Use a password of at most ${MAX_PASSWORD_LENGTH} characters`;
+  return null;
+}
+const isCheckablePassword = value => typeof value === "string" && value.length <= MAX_PASSWORD_LENGTH;
+
+// Checked when the email is wrong, so a wrong email takes as long as a wrong password and can't be told apart.
+let decoyRecord = null;
+async function decoy() {
+  decoyRecord ??= await hashPassword("decoy password, never matches a real sign-in");
+  return decoyRecord;
+}
 
 async function signInDevice(store, now) {
   const { token } = await store.createSession({ kind: "app", label: "Signed-in device", expires: now + APP_SESSION_MS }, now);
@@ -51,8 +64,10 @@ async function login(request, { store, now }) {
     const minutes = Math.ceil((account.lockedUntil - now()) / MINUTE_MS);
     return error(429, `Too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`);
   }
-  const matches = normalizeEmail(body?.email) === account.email
-    && typeof body.password === "string" && await verifyPassword(body.password, account);
+  const isRightEmail = normalizeEmail(body?.email) === account.email;
+  const isRightPassword = isCheckablePassword(body?.password)
+    && await verifyPassword(body.password, isRightEmail ? account : await decoy());
+  const matches = isRightEmail && isRightPassword;
   if (!matches) {
     const failures = account.failedLogins + 1;
     const isLocked = failures >= MAX_FAILED_LOGINS;
@@ -77,7 +92,7 @@ async function changePassword(request, { store, session }) {
   const { body, response } = await readJsonRequest(request);
   if (response) return response;
   const account = await store.getAccount();
-  if (typeof body?.current !== "string" || !(await verifyPassword(body.current, account))) return error(403, "Your current password is wrong");
+  if (!isCheckablePassword(body?.current) || !(await verifyPassword(body.current, account))) return error(403, "Your current password is wrong");
   const problem = passwordProblem(body.next);
   if (problem) return error(400, problem);
   await store.setPassword(await hashPassword(body.next));

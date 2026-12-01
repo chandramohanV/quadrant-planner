@@ -34,9 +34,8 @@ const isUnder = (pathname, base) => pathname === base || pathname.startsWith(`${
 // and MCP connections keep running; once the account exists only sessions and access tokens do.
 async function isSharedPasswordBeforeSetup(request, env, accounts) {
   const header = request.headers.get("Authorization") ?? "";
-  if (!header.startsWith(BEARER_PREFIX)) return false;
-  if (!(await secretsEqual(header.slice(BEARER_PREFIX.length), env.APP_PASSWORD))) return false;
-  return !(await accounts.getAccount());
+  if (!header.startsWith(BEARER_PREFIX) || await accounts.getAccount()) return false;
+  return secretsEqual(header.slice(BEARER_PREFIX.length), env.APP_PASSWORD);
 }
 
 async function isSignedIn(request, env, accounts) {

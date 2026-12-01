@@ -82,6 +82,16 @@ both secrets are set, email reminders are skipped and the app shows *Email isn't
 `wrangler.jsonc` and the private key is the secret `VAPID_PRIVATE_KEY` (and a line in `.dev.vars` for local runs).
 New keys make every device turn notifications on again.
 
+## Security
+- Sign-in: passwords are stored as salted PBKDF2-SHA256 hashes; sign-in and access tokens are stored only as SHA-256
+  hashes. Five wrong passwords lock sign-in for 15 minutes; a wrong email takes as long to refuse as a wrong password.
+- The app page is served with a strict Content-Security-Policy (scripts only from this site, no framing), plus
+  `nosniff`, HSTS and `no-referrer` (`public/_headers`). API responses are never cached.
+- Secrets live only in Cloudflare (`APP_PASSWORD`, `VAPID_PRIVATE_KEY`, `RESEND_API_KEY`, `REMINDER_EMAIL`) and in the
+  git-ignored `.dev.vars` for local runs. Nothing secret is in this repository.
+- Keep two-factor sign-in on for Cloudflare and GitHub: anyone in the Cloudflare account can read the database directly,
+  and if the GitHub Actions deploy token is ever added, anyone who can push to `main` can deploy code.
+
 ## Use it from Claude Code or Gemini CLI (MCP)
 The Worker also serves an MCP server at `/mcp`, opened with an access token from **⋯ → 👤 Account** (until you set up
 your account, the shared password works too). It gives an AI assistant these tools:
@@ -113,7 +123,7 @@ Both tools store the token as plain text in their config file (`~/.claude.json` 
 files private. Create one token per tool, so you can revoke one without the other.
 
 ## Project layout
-- `public/`: the app (static files). `sync.js` talks to the API. `fonts/` holds Atkinson Hyperlegible Next (SIL Open Font License, see `fonts/OFL.txt`), served with the app so it works offline.
+- `public/`: the app (static files). `app.js` is the app, `sync.js` talks to the API, `theme.js` applies the saved light or dark mode before the page draws, and `_headers` sets the security headers. `fonts/` holds Atkinson Hyperlegible Next (SIL Open Font License, see `fonts/OFL.txt`), served with the app so it works offline.
 - `src/`: the Worker. `worker.js` handles routing and the cron, `auth.js` finds the session behind a request, `account-api.js`, `account-store.js` and `passwords.js` handle sign-in, `backup.js` and `backup-api.js` handle the nightly backups, `state.js` handles validation and D1, `mcp.js` speaks the MCP protocol, and `tools.js` holds the MCP tools. For reminders: `reminders.js` decides what is due, `scheduler.js` runs it every 5 minutes, `notify.js` sends through `webpush.js` and `email.js`, `push-api.js` handles device subscriptions, and `reminder-store.js` keeps their D1 tables.
 - `migrations/`: the D1 schema.
 - `test/`: run with `npm test` (Node's built-in test runner, no install needed).
