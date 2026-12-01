@@ -93,7 +93,7 @@ app in the same moment, your app edit is refused and the app asks you to redo it
 
 **Claude Code** (available in every project):
 ```bash
-claude mcp add --scope user --transport http quadrant https://quadrant-planner.cm.workers.dev/mcp --header "Authorization: Bearer YOUR_ACCESS_TOKEN"
+claude mcp add --scope user --transport http quadrant https://quadrant-planner.cm-v.workers.dev/mcp --header "Authorization: Bearer YOUR_ACCESS_TOKEN"
 claude mcp list        # quadrant: … ✓ Connected
 ```
 
@@ -103,7 +103,7 @@ claude mcp list        # quadrant: … ✓ Connected
 {
   "mcpServers": {
     "quadrant": {
-      "httpUrl": "https://quadrant-planner.cm.workers.dev/mcp",
+      "httpUrl": "https://quadrant-planner.cm-v.workers.dev/mcp",
       "headers": { "Authorization": "Bearer YOUR_ACCESS_TOKEN" }
     }
   }

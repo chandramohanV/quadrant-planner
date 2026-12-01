@@ -10,7 +10,7 @@
   },
   "vars": {
     "TIME_ZONE": "Europe/Amsterdam",
-    "APP_URL": "https://quadrant-planner.cm.workers.dev",
+    "APP_URL": "https://quadrant-planner.cm-v.workers.dev",
     "VAPID_PUBLIC_KEY": "BI3fHB-AWWtocV9xbZod8MdKyZGci57j_bfdBoNUDHsolcT58XE5B70JLfex6DMnFiNSpF08labbKsy905MuHb8"
   },
   "triggers": { "crons": ["*/5 * * * *", "0 3 * * *"] },
