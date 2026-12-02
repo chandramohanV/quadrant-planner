@@ -1,4 +1,4 @@
-// Worker entry point: the account routes, /api/state, /api/push, /api/backups and the /mcp server behind sign-in,
+// Worker entry point: the account routes, /api/state, /api/push, /api/backups, /api/deleted and the /mcp server behind sign-in,
 // everything else from static assets, and the crons for reminders and daily backups.
 import { authenticate } from "./account/auth.js";
 import { secretsEqual } from "./account/passwords.js";
@@ -9,6 +9,7 @@ import { handleBackupApi } from "./backups/api.js";
 import { validateState } from "./state/validate.js";
 import { loadState, saveState } from "./state/store.js";
 import { purgeDeleted, KEEP_DELETED_MS } from "./deleted/store.js";
+import { handleDeletedApi } from "./deleted/api.js";
 import { handleMcp } from "./mcp/server.js";
 import { json, error, readJsonBody } from "./shared/http.js";
 import { handlePushApi } from "./reminders/push-api.js";
@@ -20,6 +21,7 @@ const STATE_PATH = "/api/state";
 const PUSH_PREFIX = "/api/push/";
 const ACCOUNT_PATH = "/api/account";
 const BACKUPS_PATH = "/api/backups";
+const DELETED_PATH = "/api/deleted";
 const BACKUP_CRON = "0 3 * * *";
 const BEARER_PREFIX = "Bearer ";
 const MCP_PATH = "/mcp";
@@ -85,6 +87,7 @@ function pushDeps(env) {
 async function handleApi(request, env, pathname) {
   if (pathname.startsWith(PUSH_PREFIX)) return handlePushApi(request, pathname, pushDeps(env));
   if (isUnder(pathname, BACKUPS_PATH)) return handleBackupApi(request, pathname, { bucket: env.BACKUPS });
+  if (isUnder(pathname, DELETED_PATH)) return handleDeletedApi(request, pathname, { db: env.DB, now: Date.now });
   if (pathname !== STATE_PATH) return error(404, "Not found");
   if (request.method === "GET") return json(await loadState(env.DB));
   if (request.method === "PUT") return putState(request, env.DB);
