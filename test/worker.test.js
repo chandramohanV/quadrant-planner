@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/worker.js";
-import { createFakeD1 } from "./fake-d1.js";
+import { createFakeD1 } from "./helpers/fake-d1.js";
 
 const SECRET = "s3cret";
 const envWith = (db = createFakeD1()) => ({
@@ -140,7 +140,7 @@ test("the shared password stops working once the account exists", async () => {
 });
 
 test("a session token opens the API after setup", async () => {
-  const { sha256Hex } = await import("../src/passwords.js");
+  const { sha256Hex } = await import("../src/account/passwords.js");
   const db = createFakeD1({ account: [accountRow], rev: 2, sessions: [{ token_hash: await sha256Hex("tok"), id: "i", kind: "app", label: "L", created: 1, expires: null }] });
   const res = await worker.fetch(api("/api/state", { auth: "tok" }), envWith(db));
   assert.equal(res.status, 200);

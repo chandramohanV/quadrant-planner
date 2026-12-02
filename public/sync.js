@@ -8,7 +8,7 @@ const QuadrantSync = (() => {
   const SAVE_DELAY_MS = 600;
   const RETRY_DELAY_MS = 5000;
   const DEFAULT_MINUTES = 30;
-  // Must match src/state.js (test/sync.test.js checks the quadrant rules against it).
+  // Must match src/matrix/quadrants.js (test/sync.test.js checks the quadrant rules against it).
   const REMIND_CHANNELS = ["phone", "email"];
   const REMIND_BEFORE_MINUTES = [0, 15, 60, 1440];
   const DEFAULT_REMIND_BEFORE = 60;
@@ -36,7 +36,7 @@ const QuadrantSync = (() => {
     return hasQuadrantDefaults(task) ? { ...task, q, ...reminderDefaults(q) } : { ...task, q };
   }
 
-  // Repeating practice, mirrored from src/repeat.js (test/sync.test.js checks they agree).
+  // Repeating practice, mirrored from src/goals/repeat.js (test/sync.test.js checks they agree).
   const REPEATS = ["daily", "weekdays", "weekly"];
   const DAY_MS = 24 * 3600 * 1000;
   const toUtc = iso => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));

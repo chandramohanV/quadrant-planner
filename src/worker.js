@@ -1,18 +1,19 @@
 // Worker entry point: the account routes, /api/state, /api/push, /api/backups and the /mcp server behind sign-in,
 // everything else from static assets, and the crons for reminders and daily backups.
-import { authenticate } from "./auth.js";
-import { secretsEqual } from "./passwords.js";
-import { createAccountStore } from "./account-store.js";
-import { handleAccountApi } from "./account-api.js";
-import { writeDailyBackup } from "./backup.js";
-import { handleBackupApi } from "./backup-api.js";
-import { validateState, loadState, saveState } from "./state.js";
-import { handleMcp } from "./mcp.js";
-import { json, error, readJsonBody } from "./http.js";
-import { handlePushApi } from "./push-api.js";
-import { createReminderStore } from "./reminder-store.js";
-import { createSenders, createPusher, vapidFromEnv, emailFromEnv } from "./notify.js";
-import { runReminders } from "./scheduler.js";
+import { authenticate } from "./account/auth.js";
+import { secretsEqual } from "./account/passwords.js";
+import { createAccountStore } from "./account/store.js";
+import { handleAccountApi } from "./account/api.js";
+import { writeDailyBackup } from "./backups/backup.js";
+import { handleBackupApi } from "./backups/api.js";
+import { validateState } from "./state/validate.js";
+import { loadState, saveState } from "./state/store.js";
+import { handleMcp } from "./mcp/server.js";
+import { json, error, readJsonBody } from "./shared/http.js";
+import { handlePushApi } from "./reminders/push-api.js";
+import { createReminderStore } from "./reminders/store.js";
+import { createSenders, createPusher, vapidFromEnv, emailFromEnv } from "./reminders/notify.js";
+import { runReminders } from "./reminders/scheduler.js";
 
 const STATE_PATH = "/api/state";
 const PUSH_PREFIX = "/api/push/";

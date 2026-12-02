@@ -278,7 +278,7 @@ test("normalizeData keeps a valid remindAt and blanks a malformed one", () => {
 
 test("client reminder defaults and followQuadrant match the server", async () => {
   const { QuadrantSync } = setup();
-  const server = await import("../src/state.js");
+  const server = await import("../src/matrix/quadrants.js");
   for (const q of [1, 2, 3, 4]) assert.deepEqual(plain(QuadrantSync.reminderDefaults(q)), server.reminderDefaults(q));
   const untouched = { ...fullTask, q: 1, ...server.reminderDefaults(1) };
   const custom = { ...fullTask, q: 1, remindBy: ["phone"], remindBefore: 15, remindAt: "" };
@@ -322,7 +322,7 @@ test("normalizeData keeps goals and drops goal links that don't hold", () => {
 
 test("client recordSession matches the server", async () => {
   const { QuadrantSync } = setup();
-  const server = await import("../src/repeat.js");
+  const server = await import("../src/goals/repeat.js");
   const cases = [
     ["daily", "2026-12-01", "2026-12-01", ""], ["daily", "2026-11-20", "2026-12-01", "2026-11-20T07:00"],
     ["weekdays", "2026-12-04", "2026-12-04", ""], ["weekdays", "2026-12-05", "2026-12-09", ""],

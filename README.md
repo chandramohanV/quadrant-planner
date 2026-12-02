@@ -142,9 +142,17 @@ files private. Create one token per tool, so you can revoke one without the othe
 
 ## Project layout
 - `public/`: the app (static files). `app.js` is the app, `goals.js` the Goals view, `sync.js` talks to the API, `theme.js` applies the saved light or dark mode before the page draws, and `_headers` sets the security headers. `fonts/` holds Atkinson Hyperlegible Next (SIL Open Font License, see `fonts/OFL.txt`), served with the app so it works offline.
-- `src/`: the Worker. `worker.js` handles routing and the cron, `auth.js` finds the session behind a request, `account-api.js`, `account-store.js` and `passwords.js` handle sign-in, `backup.js` and `backup-api.js` handle the nightly backups, `repeat.js` decides when repeating practice is next due, `dates.js` does date arithmetic, `state.js` handles validation and D1, `mcp.js` speaks the MCP protocol, and `tools.js` holds the MCP tools. For reminders: `reminders.js` decides what is due, `scheduler.js` runs it every 5 minutes, `notify.js` sends through `webpush.js` and `email.js`, `push-api.js` handles device subscriptions, and `reminder-store.js` keeps their D1 tables.
+- `src/`: the Worker, one folder per feature. `worker.js` is the entry point: routing, sign-in checks and the cron.
+  - `shared/`: `http.js` (JSON responses and request bodies), `dates.js` (date arithmetic), `validate.js` (field checks), `columns.js` (field-to-column mapping for D1), `base64.js`.
+  - `matrix/`: matrices and their tasks. `quadrants.js` holds the quadrant names and the reminder defaults each quadrant gives, `validate.js` what a valid matrix and task look like, `rows.js` their D1 columns, and `calendar.js` builds Google Calendar links.
+  - `goals/`: goals, stages and repeating practice. `validate.js` what a valid goal looks like and how tasks link to it, `rows.js` their D1 columns, and `repeat.js` decides when practice is next due.
+  - `state/`: the whole saved state, matrices and goals together as one revision. `validate.js` checks a save with the matrix and goal rules, and `store.js` loads and saves it in D1.
+  - `account/`: sign-in. `auth.js` finds the session behind a request, `api.js` holds the account routes, `store.js` keeps the account and sessions in D1, and `passwords.js` hashes passwords and tokens.
+  - `reminders/`: `due.js` decides what is due, `scheduler.js` runs it every 5 minutes, `notify.js` sends through `webpush.js` and `email.js`, `push-api.js` handles device subscriptions, and `store.js` keeps their D1 tables.
+  - `backups/`: `backup.js` writes and reads the nightly R2 backups, and `api.js` lists and downloads them.
+  - `mcp/`: `server.js` speaks the MCP protocol, `tools.js` runs a tool by name, `matrix-tools.js` and `goal-tools.js` hold the tools, `arguments.js` the shared argument checks, and `views.js` how tasks and goals are shown to the AI.
 - `migrations/`: the D1 schema.
-- `test/`: run with `npm test` (Node's built-in test runner, no install needed).
+- `test/`: mirrors the `src/` folders, with shared fakes in `test/helpers/`. Run with `npm test` (Node's built-in test runner, no install needed).
 
 ## Run locally
 ```bash
