@@ -36,6 +36,33 @@ const QuadrantSync = (() => {
     return hasQuadrantDefaults(task) ? { ...task, q, ...reminderDefaults(q) } : { ...task, q };
   }
 
+  // Repeating practice, mirrored from src/repeat.js (test/sync.test.js checks they agree).
+  const REPEATS = ["daily", "weekdays", "weekly"];
+  const DAY_MS = 24 * 3600 * 1000;
+  const toUtc = iso => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+  const addDays = (iso, days) => new Date(toUtc(iso) + days * DAY_MS).toISOString().slice(0, 10);
+  const isWeekend = iso => [0, 6].includes(new Date(toUtc(iso)).getUTCDay());
+
+  function nextOccurrence(repeat, date, today) {
+    if (repeat === "weekly") {
+      let next = addDays(date, 7);
+      while (next <= today) next = addDays(next, 7);
+      return next;
+    }
+    let next = addDays(date > today ? date : today, 1);
+    if (repeat === "weekdays") while (isWeekend(next)) next = addDays(next, 1);
+    return next;
+  }
+
+  // Ticking a repeating task records a session: it counts, keeps or restarts the streak, and moves to the next date.
+  function recordSession(task, today) {
+    const date = nextOccurrence(task.repeat, task.date, today);
+    const shift = Math.round((toUtc(date) - toUtc(task.date)) / DAY_MS);
+    const remindAt = task.remindAt ? `${addDays(task.remindAt.slice(0, 10), shift)}${task.remindAt.slice(10)}` : "";
+    const isOnTime = today <= task.date;
+    return { ...task, date, remindAt, streak: isOnTime ? task.streak + 1 : 1, doneCount: task.doneCount + 1 };
+  }
+
   class Unauthorized extends Error {}
 
   // Must match the server's id rule: ids are written into HTML attributes.
@@ -54,18 +81,45 @@ const QuadrantSync = (() => {
       && !seen.has(item.id) && seen.add(item.id));
   }
 
+  const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+  const dateText = value => (typeof value === "string" && DATE_PATTERN.test(value) ? value : "");
+  const count = value => Math.max(0, wholeNumber(value, 0));
+
+  function normalizeGoals(input, boardIds) {
+    const seenStages = new Set();
+    return uniqueById(Array.isArray(input) ? input : []).filter(g => boardIds.has(g.boardId)).map(g => ({
+      id: g.id, boardId: g.boardId, title: text(g.title) || "Untitled goal", why: text(g.why), targetDate: dateText(g.targetDate),
+      done: g.done === true, created: wholeNumber(g.created, Date.now()),
+      stages: uniqueById(Array.isArray(g.stages) ? g.stages : []).filter(s => !seenStages.has(s.id) && seenStages.add(s.id))
+        .map(s => ({ id: s.id, title: text(s.title) || "Untitled stage" })),
+    }));
+  }
+
+  // A task keeps its goal only if the goal is in the same matrix, and its stage only if the goal has it.
+  function goalLinks(t, goalsById) {
+    const goal = goalsById.get(t.goalId);
+    if (!goal || goal.boardId !== t.boardId) return { goalId: "", stageId: "" };
+    return { goalId: goal.id, stageId: goal.stages.some(s => s.id === t.stageId) ? t.stageId : "" };
+  }
+
   // Shapes backups and older saved data into exactly what the API accepts, or null if it isn't Quadrant data.
   function normalizeData(input) {
     if (!isObject(input) || !Array.isArray(input.boards) || !Array.isArray(input.tasks)) return null;
     const boards = uniqueById(input.boards).map(b => ({ id: b.id, name: text(b.name) || "Untitled" }));
     const boardIds = new Set(boards.map(b => b.id));
-    const tasks = uniqueById(input.tasks).filter(t => boardIds.has(t.boardId)).map(t => ({
-      id: t.id, boardId: t.boardId, q: quadrant(t.q), title: text(t.title), notes: text(t.notes), date: text(t.date),
-      time: text(t.time), dur: wholeNumber(t.dur, DEFAULT_MINUTES), done: t.done === true,
-      created: wholeNumber(t.created, Date.now()), remindBy: remindChannels(t.remindBy), remindBefore: remindBefore(t.remindBefore),
-      remindAt: remindAt(t.remindAt),
-    }));
-    return { boards, tasks };
+    const goals = normalizeGoals(input.goals, boardIds);
+    const goalsById = new Map(goals.map(g => [g.id, g]));
+    const tasks = uniqueById(input.tasks).filter(t => boardIds.has(t.boardId)).map(t => {
+      const date = text(t.date);
+      return {
+        id: t.id, boardId: t.boardId, q: quadrant(t.q), title: text(t.title), notes: text(t.notes), date,
+        time: text(t.time), dur: wholeNumber(t.dur, DEFAULT_MINUTES), done: t.done === true,
+        created: wholeNumber(t.created, Date.now()), remindBy: remindChannels(t.remindBy), remindBefore: remindBefore(t.remindBefore),
+        remindAt: remindAt(t.remindAt), ...goalLinks(t, goalsById),
+        repeat: REPEATS.includes(t.repeat) && dateText(date) ? t.repeat : "", streak: count(t.streak), doneCount: count(t.doneCount),
+      };
+    });
+    return { boards, tasks, goals };
   }
 
   function createSync({ fetchFn, storage, onStatus, onUnauthorized, onConflict }) {
@@ -178,9 +232,9 @@ const QuadrantSync = (() => {
       fetchState,
       requestJson,
       schedulePush,
-      setBaseline: ({ rev: loadedRev, boards, tasks }) => {
+      setBaseline: ({ rev: loadedRev, boards, tasks, goals }) => {
         rev = loadedRev;
-        baseline = JSON.stringify({ boards, tasks });
+        baseline = JSON.stringify({ boards, tasks, goals });
         pending = null;
         clearTimeout(timer);
       },
@@ -188,5 +242,5 @@ const QuadrantSync = (() => {
     };
   }
 
-  return { createSync, normalizeData, reminderDefaults, followQuadrant, Unauthorized };
+  return { createSync, normalizeData, reminderDefaults, followQuadrant, recordSession, REPEATS, Unauthorized };
 })();

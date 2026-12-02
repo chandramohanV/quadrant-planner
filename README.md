@@ -8,6 +8,7 @@ A fast, installable Eisenhower-matrix planner that works on desktop and mobile. 
 - **All tasks view**: every task in one list, grouped by quadrant or flat, with filters for matrix and status, search, and per-row quadrant switching.
 - **Google Calendar**: one tap opens a prefilled Google Calendar event (timed, or all-day if no time is set). `.ics` export works with Apple Calendar and Outlook.
 - Tap the active matrix chip (or right-click it) to rename, duplicate, clear completed tasks or delete it.
+- **Goals** for things to learn or achieve: stages, tasks per stage, repeating practice with streaks (see [Goals](#goals)).
 - **Reminders** by phone notification and/or email, before the deadline or at an exact time. Defaults follow the quadrant (see [Reminders](#reminders)).
 - Due dates, overdue highlighting, notes, undo delete, JSON backup/import.
 - Installable PWA with light and dark mode. It follows the device setting; the sun/moon button in the header switches this device, and **⋯ → Match device theme** goes back to automatic.
@@ -21,6 +22,23 @@ Changes save automatically about half a second after you make them, and the head
 The first time you log in, any tasks left in that browser from the older local-only version are uploaded
 automatically. To move tasks from a different web address (for example `localhost`), use **⋯ → Export backup** there
 and **⋯ → Import backup** on the live site.
+
+## Goals
+The **Goals** tab plans bigger aims, like learning a language or running a 10K.
+- **New goal**: a title, why it matters, a target date, optional stages (one per line), and a matrix: a new matrix for
+  the goal, or one you already have. Goal tasks are ordinary tasks of that matrix, so they also show in the matrix
+  (tagged 🎯) and get reminders.
+- **Open a goal** to see its progress (one-off tasks done), its **Practice**, and each stage with its tasks. Add a task
+  straight into a stage (it starts in Schedule), add, rename, reorder or delete stages, and edit, finish or delete the
+  goal. Deleting a goal keeps its tasks, without the goal.
+- **Practice** repeats every day, every weekday or every week. Ticking it logs a session instead of finishing it: the
+  session count goes up, the 🔥 streak grows when it's done on or before its date (and restarts at 1 when late), and
+  the task moves to its next date, so its reminder comes back too.
+- In the task editor, **Goal**, **Stage** and **Repeat** link any task to a goal (it moves to the goal's matrix) or
+  make it repeat.
+- Through MCP: `list_goals`, `add_goal` (with `stages`, and `matrix` or `new_matrix`), `add_stage`, and `goal`,
+  `stage` and `repeat` on `add_task` and `update_task`. Ask Claude for "a 6-week plan to learn SQL" and it can build
+  the goal, stages, tasks and practice for you.
 
 ## Sign-in
 Quadrant has one owner account. The first time, the app shows **Set up your sign-in**: enter the setup key (the
@@ -123,8 +141,8 @@ Both tools store the token as plain text in their config file (`~/.claude.json` 
 files private. Create one token per tool, so you can revoke one without the other.
 
 ## Project layout
-- `public/`: the app (static files). `app.js` is the app, `sync.js` talks to the API, `theme.js` applies the saved light or dark mode before the page draws, and `_headers` sets the security headers. `fonts/` holds Atkinson Hyperlegible Next (SIL Open Font License, see `fonts/OFL.txt`), served with the app so it works offline.
-- `src/`: the Worker. `worker.js` handles routing and the cron, `auth.js` finds the session behind a request, `account-api.js`, `account-store.js` and `passwords.js` handle sign-in, `backup.js` and `backup-api.js` handle the nightly backups, `state.js` handles validation and D1, `mcp.js` speaks the MCP protocol, and `tools.js` holds the MCP tools. For reminders: `reminders.js` decides what is due, `scheduler.js` runs it every 5 minutes, `notify.js` sends through `webpush.js` and `email.js`, `push-api.js` handles device subscriptions, and `reminder-store.js` keeps their D1 tables.
+- `public/`: the app (static files). `app.js` is the app, `goals.js` the Goals view, `sync.js` talks to the API, `theme.js` applies the saved light or dark mode before the page draws, and `_headers` sets the security headers. `fonts/` holds Atkinson Hyperlegible Next (SIL Open Font License, see `fonts/OFL.txt`), served with the app so it works offline.
+- `src/`: the Worker. `worker.js` handles routing and the cron, `auth.js` finds the session behind a request, `account-api.js`, `account-store.js` and `passwords.js` handle sign-in, `backup.js` and `backup-api.js` handle the nightly backups, `repeat.js` decides when repeating practice is next due, `dates.js` does date arithmetic, `state.js` handles validation and D1, `mcp.js` speaks the MCP protocol, and `tools.js` holds the MCP tools. For reminders: `reminders.js` decides what is due, `scheduler.js` runs it every 5 minutes, `notify.js` sends through `webpush.js` and `email.js`, `push-api.js` handles device subscriptions, and `reminder-store.js` keeps their D1 tables.
 - `migrations/`: the D1 schema.
 - `test/`: run with `npm test` (Node's built-in test runner, no install needed).
 

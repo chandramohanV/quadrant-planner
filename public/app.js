@@ -7,18 +7,36 @@ const Q = {
 };
 const LEGACY_KEY = "quadrant-planner-v1";  // where tasks lived before they moved to the server
 const PREFS_KEY = "quadrant-prefs";
-const DEFAULT_PREFS = {active:null, view:"matrix", listBoard:"all", listStatus:"open", listSort:"due"};
+const DEFAULT_PREFS = {active:null, view:"matrix", listBoard:"all", listStatus:"open", listSort:"due", openGoal:null};
 const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 // A task with its quadrant's reminder defaults; the fields passed in win.
-const newTask = fields => ({id:uid(), notes:"", date:"", time:"", dur:30, done:false, created:Date.now(), ...QuadrantSync.reminderDefaults(fields.q), ...fields});
+const newTask = fields => ({id:uid(), notes:"", date:"", time:"", dur:30, done:false, created:Date.now(), goalId:"", stageId:"", repeat:"", streak:0, doneCount:0,
+  ...QuadrantSync.reminderDefaults(fields.q), ...fields});
 // Reminders the owner never changed follow the task to its new quadrant.
 const moveTask = (t, q) => Object.assign(t, QuadrantSync.followQuadrant(t, q));
+// A task can only belong to a goal in its own matrix, so moving it to another matrix unlinks it.
+function moveToBoard(t, boardId){
+  t.boardId = boardId;
+  const goal = S.goals.find(g => g.id === t.goalId);
+  if (goal && goal.boardId !== boardId){ t.goalId = ""; t.stageId = ""; }
+}
+// Ticking a repeating task records a practice session and moves it to its next date instead of finishing it.
+function toggleDone(t){
+  if (t.repeat && !t.done){
+    Object.assign(t, QuadrantSync.recordSession(t, today()));
+    render();
+    toast(`Session ${t.doneCount} logged, 🔥 ${t.streak} in a row. Next: ${shortDate(t.date)}`, 3000);
+    return;
+  }
+  t.done = !t.done; render(); if (t.done) toast("Nice — done ✓");
+}
+const shortDate = iso => (iso === today() ? "today" : new Date(iso+"T00:00").toLocaleDateString(undefined, {weekday:"short", month:"short", day:"numeric"}));
 function defaultState(){
   const b1 = {id:uid(), name:"Personal"}, b2 = {id:uid(), name:"Work"};
-  return { boards:[b1,b2], active:b1.id, view:"matrix", listBoard:"all", listStatus:"open", listSort:"due",
+  return { boards:[b1,b2], goals:[], active:b1.id, view:"matrix", listBoard:"all", listStatus:"open", listSort:"due",
     tasks:[
       newTask({boardId:b1.id, q:1, title:"Pay electricity bill", date:today()}),
       newTask({boardId:b1.id, q:2, title:"Plan weekly workouts", dur:60}),
@@ -30,8 +48,8 @@ function today(){ const d=new Date(); return d.getFullYear()+"-"+String(d.getMon
 function readJson(key){ try { return JSON.parse(localStorage.getItem(key)) } catch(e) { return null } }
 
 /* Matrices and tasks live on the server; only view preferences stay on this device. */
-let S = {...DEFAULT_PREFS, ...readJson(PREFS_KEY), boards:[], tasks:[]};
-const data = () => ({boards:S.boards, tasks:S.tasks});
+let S = {...DEFAULT_PREFS, ...readJson(PREFS_KEY), boards:[], tasks:[], goals:[]};
+const data = () => ({boards:S.boards, tasks:S.tasks, goals:S.goals});
 const prefs = () => Object.fromEntries(Object.keys(DEFAULT_PREFS).map(k => [k, S[k]]));
 const SYNC_LABELS = {saving:"Saving…", saved:"Saved", error:"Not saved — retrying", rejected:"Not saved — the server refused the data"};
 const sync = QuadrantSync.createSync({
@@ -55,6 +73,7 @@ function showSyncStatus(status){
   const el = $("#syncStatus");
   el.textContent = SYNC_LABELS[status];
   el.classList.toggle("bad", status==="error" || status==="rejected");
+  el.classList.toggle("quiet", status==="saved");
   if (status==="saved" && legacyUploadPending){ localStorage.removeItem(LEGACY_KEY); legacyUploadPending = false; }
 }
 
@@ -107,15 +126,15 @@ async function submitLogin(){
 }
 function applyRemote(remote){
   sync.setBaseline(remote);
-  S.boards = remote.boards; S.tasks = remote.tasks;
+  S.boards = remote.boards; S.tasks = remote.tasks; S.goals = remote.goals ?? [];
 }
 // An empty server gets this browser's old tasks if it has any, otherwise the sample matrices.
 function seedServer(remote){
   const legacy = readLegacy();
   const seed = legacy || defaultState();
   legacyUploadPending = Boolean(legacy);
-  sync.setBaseline({rev:remote.rev, boards:[], tasks:[]});
-  S.boards = seed.boards; S.tasks = seed.tasks;
+  sync.setBaseline({rev:remote.rev, boards:[], tasks:[], goals:[]});
+  S.boards = seed.boards; S.tasks = seed.tasks; S.goals = seed.goals ?? [];
 }
 // When the server already has data, old-version tasks in this browser are only added when the user asks.
 function mergeLegacy(){
@@ -406,7 +425,7 @@ async function restoreBackup(date){
   if (!data || !data.boards.length) return toast("That backup couldn't be read");
   const taskCount = `${data.tasks.length} task${data.tasks.length===1?"":"s"}`;
   if (!await askConfirm(`Restore the backup from ${date}?`, `All matrices and tasks on every device are replaced with this backup (${data.boards.length} matrices, ${taskCount}).`, "Restore")) return;
-  S.boards = data.boards; S.tasks = data.tasks;
+  S.boards = data.boards; S.tasks = data.tasks; S.goals = data.goals;
   render(); toast(`Restored the backup from ${date}`);
 }
 async function downloadBackup(date){
@@ -435,9 +454,12 @@ async function openBackups(){
 }
 
 /* ---------- Rendering ---------- */
-function metaTags(t, showBoard){
+function metaTags(t, showBoard, {showGoal = true} = {}){
   const out = [];
   if (showBoard){ const b = board(t.boardId); if (b) out.push(`<span class="tag">${esc(b.name)}</span>`); }
+  const goal = showGoal && S.goals.find(g => g.id === t.goalId);
+  if (goal) out.push(`<span class="tag goaltag">🎯 ${esc(goal.title)}</span>`);
+  if (t.repeat) out.push(`<span class="tag" title="${esc(REPEAT_LABELS[t.repeat])}, ${t.doneCount} sessions">🔁 ${t.streak ? `🔥 ${t.streak}` : esc(REPEAT_LABELS[t.repeat])}</span>`);
   if (t.date){
     const late = !t.done && t.date < today();
     const d = new Date(t.date+"T00:00");
@@ -454,9 +476,10 @@ function sortTasks(arr){
 function renderBoards(){
   const counts = id => S.tasks.filter(t=>t.boardId===id && !t.done).length;
   let h = "";
-  if (S.view==="list") h += `<button class="board ${S.listBoard==="all"?"on":""}" data-board="all">All boards <span class="n">${S.tasks.filter(t=>!t.done).length}</span></button>`;
+  const filters = S.view !== "matrix";
+  if (filters) h += `<button class="board ${S.listBoard==="all"?"on":""}" data-board="all">All boards <span class="n">${S.tasks.filter(t=>!t.done).length}</span></button>`;
   S.boards.forEach(b=>{
-    const on = S.view==="list" ? S.listBoard===b.id : S.active===b.id;
+    const on = filters ? S.listBoard===b.id : S.active===b.id;
     h += `<button class="board ${on?"on":""}" data-board="${esc(b.id)}">${esc(b.name)} <span class="n">${counts(b.id)}</span></button>`;
   });
   h += `<button class="board add" id="addBoard">+ New matrix</button>`;
@@ -531,28 +554,36 @@ function renderList(){
 function render(){
   $("#vMatrix").classList.toggle("on", S.view==="matrix");
   $("#vList").classList.toggle("on", S.view==="list");
+  $("#vGoals").classList.toggle("on", S.view==="goals");
   if (!board(S.active)) S.active = S.boards[0].id;
   if (S.listBoard!=="all" && !board(S.listBoard)) S.listBoard = "all";
   renderBoards();
-  S.view==="matrix" ? renderMatrix() : renderList();
+  const views = {matrix: renderMatrix, list: renderList, goals: renderGoals};
+  (views[S.view] ?? renderMatrix)();
   save();
 }
 
 /* ---------- Task editor ---------- */
-function openEditor(t){
+// presets fill a new task, e.g. its goal and stage when it's added from a goal.
+function openEditor(t, presets = {}){
   const isNew = !t;
-  t = t ? {...t} : newTask({boardId: S.view==="list" && S.listBoard!=="all" ? S.listBoard : S.active, q:openEditor.q||1, title:""});
+  t = t ? {...t} : newTask({boardId: S.view!=="matrix" && S.listBoard!=="all" ? S.listBoard : S.active, q:openEditor.q||1, title:"", ...presets});
   openEditor.q = null;
   const sh = $("#sheet");
   sh.innerHTML = `<h2>${isNew?"New task":"Edit task"}</h2>
     <div class="field"><label>Task</label><input id="fTitle" value="${esc(t.title)}" placeholder="What needs doing?" autocomplete="off"></div>
     <div class="field"><label>Quadrant</label><div class="qpick">${[1,2,3,4].map(n=>`<button type="button" data-q="${n}" class="${t.q===n?"on":""}" style="--qc:${Q[n].c};--qs:${Q[n].s}">${Q[n].name}<small>${Q[n].sub}</small></button>`).join("")}</div></div>
     <div class="field"><label>Matrix</label><select id="fBoard">${S.boards.map(b=>`<option value="${esc(b.id)}" ${b.id===t.boardId?"selected":""}>${esc(b.name)}</option>`).join("")}</select></div>
+    <div class="grid2">
+      <div class="field"><label for="fGoal">Goal</label><select id="fGoal">${goalOptionsHTML(t.goalId)}</select></div>
+      <div class="field"><label for="fStage">Stage</label><select id="fStage"></select></div>
+    </div>
     <div class="grid3">
       <div class="field"><label>Date</label><input id="fDate" type="date" value="${esc(t.date)}"></div>
       <div class="field"><label>Time</label><input id="fTime" type="time" value="${esc(t.time)}"></div>
       <div class="field"><label>Minutes</label><input id="fDur" type="number" min="5" step="5" value="${t.dur||30}"></div>
     </div>
+    <div class="field"><label for="fRepeat">Repeat</label><select id="fRepeat"><option value="">Doesn't repeat</option>${Object.entries(REPEAT_LABELS).map(([v,label])=>`<option value="${v}" ${t.repeat===v?"selected":""}>${label} (practice)</option>`).join("")}</select></div>
     <div class="field remind" id="fRemind"><label>Remind me</label>
       <div class="chips">${REMIND_CHANNELS.map(c=>`<button type="button" class="chip" data-ch="${c}">${CHANNEL_LABELS[c]}</button>`).join("")}</div>
       <div class="remindwhen">
@@ -594,7 +625,35 @@ function openEditor(t){
   $("#fRemindAt").onchange = e => { t.remindAt = e.target.value; refreshReminder(); };
   ["#fDate","#fTime"].forEach(id => $(id).addEventListener("input", refreshReminder));
   refreshReminder();
-  const collect = () => { t.title=$("#fTitle").value.trim(); t.boardId=$("#fBoard").value; t.date=$("#fDate").value; t.time=$("#fTime").value; t.dur=Math.round(+$("#fDur").value)||30; t.notes=$("#fNotes").value.trim(); return t; };
+  const fillStages = () => {
+    const goal = S.goals.find(g => g.id === t.goalId), sel = $("#fStage");
+    sel.innerHTML = `<option value="">No stage</option>` + (goal ? goal.stages.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("") : "");
+    sel.value = goal && goal.stages.some(s => s.id === t.stageId) ? t.stageId : "";
+    sel.disabled = !goal;
+  };
+  fillStages();
+  // Choosing a goal moves the task into the goal's matrix; choosing another matrix drops a goal from the old one.
+  $("#fGoal").onchange = e => {
+    t.goalId = e.target.value; t.stageId = "";
+    const goal = S.goals.find(g => g.id === t.goalId);
+    if (goal) $("#fBoard").value = goal.boardId;
+    fillStages();
+  };
+  $("#fBoard").onchange = e => {
+    const goal = S.goals.find(g => g.id === t.goalId);
+    if (goal && goal.boardId !== e.target.value){ t.goalId = ""; t.stageId = ""; $("#fGoal").value = ""; fillStages(); }
+  };
+  $("#fStage").onchange = e => { t.stageId = e.target.value; };
+  $("#fRepeat").onchange = e => {
+    t.repeat = e.target.value;
+    if (t.repeat && !$("#fDate").value){ $("#fDate").value = today(); refreshReminder(); }
+  };
+  const collect = () => {
+    t.title=$("#fTitle").value.trim(); t.boardId=$("#fBoard").value; t.date=$("#fDate").value; t.time=$("#fTime").value;
+    t.dur=Math.round(+$("#fDur").value)||30; t.notes=$("#fNotes").value.trim();
+    if (t.repeat && !t.date) t.date = today();  // a repeating task always has a next session
+    return t;
+  };
   const commit = () => {
     collect(); if (!t.title){ $("#fTitle").focus(); toast("Give the task a name"); return false; }
     const i = S.tasks.findIndex(x=>x.id===t.id); i>=0 ? S.tasks[i]=t : S.tasks.push(t);
@@ -659,11 +718,11 @@ function openMenu(anchor, items){
   m.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ closeMenu(); items[+b.dataset.i].fn?.(); });
 }
 function closeMenu(){ $("#menu").classList.remove("open"); }
-document.addEventListener("click", e=>{ if (!e.target.closest("#menu") && !e.target.closest("[data-act=menu]") && !e.target.closest("#moreBtn") && !e.target.closest("[data-board]")) closeMenu(); });
+document.addEventListener("click", e=>{ if (!e.target.closest("#menu, [data-act=menu], #moreBtn, [data-board], [data-opens-menu]")) closeMenu(); });
 
 function taskMenu(anchor, t){
   const moves = [1,2,3,4].filter(n=>n!==t.q).map(n=>({label:`Move to ${Q[n].name}`, color:Q[n].c, fn:()=>{moveTask(t, n); render(); toast(`Moved to ${Q[n].name}`);} }));
-  const others = S.boards.filter(b=>b.id!==t.boardId).map(b=>({label:`Move to “${esc(b.name)}”`, fn:()=>{t.boardId=b.id; render(); toast(`Moved to ${b.name}`);} }));
+  const others = S.boards.filter(b=>b.id!==t.boardId).map(b=>({label:`Move to “${esc(b.name)}”`, fn:()=>{moveToBoard(t, b.id); render(); toast(`Moved to ${b.name}`);} }));
   openMenu(anchor, [
     {label:"✏️ Edit", fn:()=>openEditor(t)},
     {label:"📆 Add to Google Calendar", href:gcalUrl(t)},
@@ -675,19 +734,26 @@ function taskMenu(anchor, t){
 function boardMenu(anchor, b){
   openMenu(anchor, [
     {label:"Rename", fn:async()=>{ const n=await askText("Rename matrix", b.name); if (n){ b.name=n; render(); } }},
-    {label:"Duplicate (open tasks)", fn:()=>{ const nb={id:uid(),name:b.name+" copy"}; S.boards.push(nb); S.tasks.filter(t=>t.boardId===b.id&&!t.done).forEach(t=>S.tasks.push({...t,id:uid(),boardId:nb.id})); S.active=nb.id; render(); }},
+    {label:"Duplicate (open tasks)", fn:()=>{ const nb={id:uid(),name:b.name+" copy"}; S.boards.push(nb); S.tasks.filter(t=>t.boardId===b.id&&!t.done).forEach(t=>S.tasks.push({...t,id:uid(),boardId:nb.id,goalId:"",stageId:""})); S.active=nb.id; render(); }},
     {label:"Clear completed", fn:()=>{ S.tasks=S.tasks.filter(t=>!(t.boardId===b.id&&t.done)); render(); toast("Cleared"); }},
     {label:"Delete matrix", color:"var(--q1)", fn:async()=>{
       if (S.boards.length===1) return toast("Keep at least one matrix");
-      if (!await askConfirm("Delete matrix?", `“${b.name}” and its ${S.tasks.filter(t=>t.boardId===b.id).length} tasks will be removed.`)) return;
-      S.boards=S.boards.filter(x=>x!==b); S.tasks=S.tasks.filter(t=>t.boardId!==b.id); render(); }},
+      const goalCount = S.goals.filter(g=>g.boardId===b.id).length;
+      const goalsNote = goalCount ? `, ${goalCount} goal${goalCount===1?"":"s"}` : "";
+      if (!await askConfirm("Delete matrix?", `“${b.name}” and its ${S.tasks.filter(t=>t.boardId===b.id).length} tasks${goalsNote} will be removed.`)) return;
+      S.boards=S.boards.filter(x=>x!==b); S.tasks=S.tasks.filter(t=>t.boardId!==b.id); S.goals=S.goals.filter(g=>g.boardId!==b.id); render(); }},
   ]);
 }
 
 /* ---------- Events ---------- */
 $("#vMatrix").onclick = () => { S.view="matrix"; render(); };
 $("#vList").onclick = () => { S.view="list"; render(); };
-$("#fab").onclick = () => openEditor();
+$("#vGoals").onclick = () => { S.view="goals"; render(); };
+$("#fab").onclick = () => {
+  const goal = S.view==="goals" && goalById(S.openGoal);
+  goal ? openEditor(null, {boardId: goal.boardId, goalId: goal.id, q: GOAL_QUADRANT}) : openEditor();
+};
+initGoalEvents();
 $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
   {label:"🔔 Reminders & notifications", fn:openNotifications},
   {label:"👤 Account", fn:()=>openAccount()},
@@ -701,7 +767,7 @@ $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
 ]);
 $("#importFile").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { const d = QuadrantSync.normalizeData(JSON.parse(await f.text())); if (!d || !d.boards.length) throw 0; S.boards=d.boards; S.tasks=d.tasks; render(); toast("Imported"); }
+  try { const d = QuadrantSync.normalizeData(JSON.parse(await f.text())); if (!d || !d.boards.length) throw 0; S.boards=d.boards; S.tasks=d.tasks; S.goals=d.goals; render(); toast("Imported"); }
   catch(_) { toast("That file isn't a Quadrant backup"); }
   e.target.value = "";
 };
@@ -710,7 +776,7 @@ $("#boards").addEventListener("click", e=>{
   if (e.target.closest("#addBoard")){ askText("New matrix", "", "Name (e.g. Side project, Home, Team)").then(n=>{ if (!n) return; const b={id:uid(),name:n}; S.boards.push(b); S.active=b.id; if (S.view==="list") S.listBoard=b.id; render(); }); return; }
   const btn = e.target.closest("[data-board]"); if (!btn) return;
   const id = btn.dataset.board;
-  if (S.view==="list"){ S.listBoard=id; render(); return; }
+  if (S.view!=="matrix"){ S.listBoard=id; render(); return; }
   if (S.active===id) boardMenu(btn, board(id)); else { S.active=id; render(); }
 });
 $("#boards").addEventListener("contextmenu", e=>{ const btn=e.target.closest("[data-board]"); if (btn && btn.dataset.board!=="all"){ e.preventDefault(); boardMenu(btn, board(btn.dataset.board)); } });
@@ -724,14 +790,15 @@ $("#main").addEventListener("click", e=>{
   const mv = e.target.closest("[data-move]");
   if (mv){ moveTask(t, +mv.dataset.move); render(); return; }
   const act = e.target.closest("[data-act]")?.dataset.act;
-  if (act==="toggle"){ t.done=!t.done; render(); if (t.done) toast("Nice — done ✓"); }
+  if (act==="toggle") toggleDone(t);
   else if (act==="edit") openEditor(t);
   else if (act==="gcal") openGcal(t);
   else if (act==="menu") taskMenu(e.target.closest("[data-act]"), t);
 });
 $("#main").addEventListener("submit", e=>{
+  const f = e.target.closest(".qadd"); if (!f) return;
   e.preventDefault();
-  const f = e.target.closest(".qadd"); const inp = f.querySelector("input"); const title = inp.value.trim(); if (!title) return;
+  const inp = f.querySelector("input"); const title = inp.value.trim(); if (!title) return;
   S.tasks.push(newTask({boardId:S.active, q:+f.dataset.q, title}));
   render(); const again = document.querySelector(`.qadd[data-q="${f.dataset.q}"] input`); again && again.focus();
 });

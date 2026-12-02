@@ -62,7 +62,7 @@ test("normalizeData fills missing task fields and rounds minutes", () => {
   const { QuadrantSync } = setup();
   const result = QuadrantSync.normalizeData({ boards: [board], tasks: [{ id: "t1", boardId: "b1", title: "Old", dur: 7.6 }] });
   assert.deepEqual(plain({ ...result.tasks[0], created: 0 }), { id: "t1", boardId: "b1", q: 1, title: "Old", notes: "", date: "",
-    time: "", dur: 8, done: false, created: 0, remindBy: [], remindBefore: 60, remindAt: "" });
+    time: "", dur: 8, done: false, created: 0, remindBy: [], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0 });
   assert.equal(Number.isInteger(result.tasks[0].created), true);
 });
 
@@ -300,4 +300,37 @@ test("requestJson throws the server's message, or Unauthorized on 401", async ()
   await assert.rejects(failing.sync.requestJson("/api/push/test", { method: "POST" }), /aren't set up/);
   const locked = setup(() => ({ status: 401, body: {} }));
   await assert.rejects(locked.sync.requestJson("/api/push/key"), err => err instanceof locked.QuadrantSync.Unauthorized);
+});
+
+test("normalizeData keeps goals and drops goal links that don't hold", () => {
+  const { QuadrantSync } = setup();
+  const result = QuadrantSync.normalizeData({
+    boards: [board, { id: "b2", name: "Work" }],
+    goals: [{ id: "g1", boardId: "b1", title: "Learn", why: "Trip", targetDate: "2027-01-31", done: false, created: 1,
+      stages: [{ id: "s1", title: "Basics" }, { id: "s1", title: "Duplicate" }] }, { id: "g2", boardId: "gone", title: "Orphan", stages: [] }],
+    tasks: [
+      { ...fullTask, goalId: "g1", stageId: "s1", repeat: "daily", date: "2026-12-01", streak: 2, doneCount: 7 },
+      { ...fullTask, id: "t2", goalId: "g1", stageId: "nope" },
+      { ...fullTask, id: "t3", boardId: "b2", goalId: "g1", stageId: "s1" },
+      { ...fullTask, id: "t4", repeat: "daily", date: "" },
+    ],
+  });
+  assert.deepEqual(plain(result.goals.map(g => [g.id, g.stages.map(s => s.id)])), [["g1", ["s1"]]]);
+  assert.deepEqual(plain(result.tasks.map(t => [t.goalId, t.stageId, t.repeat, t.streak, t.doneCount])),
+    [["g1", "s1", "daily", 2, 7], ["g1", "", "", 0, 0], ["", "", "", 0, 0], ["", "", "", 0, 0]]);
+});
+
+test("client recordSession matches the server", async () => {
+  const { QuadrantSync } = setup();
+  const server = await import("../src/repeat.js");
+  const cases = [
+    ["daily", "2026-12-01", "2026-12-01", ""], ["daily", "2026-11-20", "2026-12-01", "2026-11-20T07:00"],
+    ["weekdays", "2026-12-04", "2026-12-04", ""], ["weekdays", "2026-12-05", "2026-12-09", ""],
+    ["weekly", "2026-11-03", "2026-12-01", "2026-11-03T18:30"], ["weekly", "2026-12-08", "2026-12-01", ""],
+  ];
+  for (const [repeat, date, today, remindAt] of cases) {
+    const task = { id: "t", repeat, date, remindAt, streak: 3, doneCount: 9, done: false };
+    assert.deepEqual(plain(QuadrantSync.recordSession(task, today)), server.recordSession(task, today), `${repeat} ${date} ${today}`);
+  }
+  assert.deepEqual(plain(QuadrantSync.REPEATS), server.REPEATS);
 });
