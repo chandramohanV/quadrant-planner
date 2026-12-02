@@ -453,6 +453,45 @@ async function openBackups(){
   openSheet();
 }
 
+/* ---------- Recently deleted: anything deleted in the last 30 days, restored one at a time ---------- */
+const RESTORE_HINT = "You can restore it from Recently deleted for 30 days.";
+const DELETED_ICONS = {matrix:"🗂", goal:"🎯", stage:"🪜", task:"✅"};
+const SAVE_WAIT_STEP_MS = 200, SAVE_WAIT_LIMIT_MS = 10000;
+function deletedAge(ms){
+  const days = Math.round((new Date(today()+"T00:00").getTime() - new Date(ms).setHours(0,0,0,0)) / DAY_MS);  // DAY_MS from goals.js
+  if (days <= 0) return "today";
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+// The server restores into its own copy, so this device's unsaved edits must reach it first or they'd be overwritten.
+async function waitForSave(){
+  for (let waited = 0; sync.isDirty(); waited += SAVE_WAIT_STEP_MS){
+    if (waited >= SAVE_WAIT_LIMIT_MS) return false;
+    await new Promise(res => setTimeout(res, SAVE_WAIT_STEP_MS));
+  }
+  return true;
+}
+async function restoreDeleted(id){
+  if (!await waitForSave()) return toast("Still saving; try again in a moment");
+  const remote = await requestOrToast(`/api/deleted/${encodeURIComponent(id)}/restore`, {method:"POST", body:{}});
+  if (!remote) return openDeleted();
+  applyRemote(remote); render();
+  toast(remote.note || "Restored", remote.note ? 4000 : 1800);
+  openDeleted();
+}
+async function openDeleted(){
+  const result = await requestOrToast("/api/deleted");
+  if (!result) return;
+  const body = result.items.length
+    ? `<p>Deleted tasks, stages, goals and matrices are kept for 30 days.</p>
+       <ul class="plainlist">${result.items.map(item => `<li><span class="grow">${DELETED_ICONS[item.kind] ?? ""} ${esc(item.title)}<small>${esc(deletedAge(item.deletedAt))} · ${esc(item.detail)}</small></span>
+         <button class="btn small" data-undelete="${esc(item.id)}">Restore</button></li>`).join("")}</ul>`
+    : `<p>Nothing deleted in the last 30 days.</p>`;
+  $("#sheet").innerHTML = `<h2>Recently deleted</h2><div class="nsec">${body}</div><div class="btns"><button class="btn primary" id="rdDone">Done</button></div>`;
+  $("#rdDone").onclick = closeSheet;
+  $("#sheet").querySelectorAll("[data-undelete]").forEach(b => { b.onclick = () => { b.disabled = true; restoreDeleted(b.dataset.undelete); }; });
+  openSheet();
+}
+
 /* ---------- Rendering ---------- */
 function metaTags(t, showBoard, {showGoal = true} = {}){
   const out = [];
@@ -741,7 +780,7 @@ function boardMenu(anchor, b){
       if (S.boards.length===1) return toast("Keep at least one matrix");
       const goalCount = S.goals.filter(g=>g.boardId===b.id).length;
       const goalsNote = goalCount ? `, ${goalCount} goal${goalCount===1?"":"s"}` : "";
-      if (!await askConfirm("Delete matrix?", `“${b.name}” and its ${S.tasks.filter(t=>t.boardId===b.id).length} tasks${goalsNote} will be removed.`)) return;
+      if (!await askConfirm("Delete matrix?", `“${b.name}” and its ${S.tasks.filter(t=>t.boardId===b.id).length} tasks${goalsNote} will be removed. ${RESTORE_HINT}`)) return;
       S.boards=S.boards.filter(x=>x!==b); S.tasks=S.tasks.filter(t=>t.boardId!==b.id); S.goals=S.goals.filter(g=>g.boardId!==b.id); render(); }},
   ]);
 }
@@ -759,6 +798,7 @@ $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
   {label:"🔔 Reminders & notifications", fn:openNotifications},
   {label:"👤 Account", fn:()=>openAccount()},
   {label:"🗄 Backups", fn:openBackups},
+  {label:"🗑 Recently deleted", fn:openDeleted},
   ...(chosenTheme() ? [{label:"◐ Match device theme", fn:()=>{ setTheme(null); toast("Following your device's light or dark setting"); }}] : []),
   "-",
   {label:"⬇ Export backup (.json)", fn:()=>{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:"application/json"})); a.download="quadrant-backup-"+today()+".json"; a.click(); }},

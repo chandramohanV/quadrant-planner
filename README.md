@@ -54,6 +54,11 @@ account, the shared password keeps working as before.
   npx wrangler d1 execute quadrant-planner --remote --command "DELETE FROM sessions; DELETE FROM account;"
   ```
 
+## Recently deleted
+Anything deleted (a task, a stage, a goal, or a whole matrix with its tasks and goals) is kept for 30 days, whichever
+device or AI assistant deleted it. **⋯ → 🗑 Recently deleted** lists it with **Restore**, which brings back just that
+one item. A task or goal whose matrix is gone too goes into the first matrix; a restored goal re-links its tasks.
+
 ## Backups
 Every night at 03:00 UTC the Worker saves all matrices and tasks to the R2 bucket `quadrant-planner-backups` as
 `backups/YYYY-MM-DD.json`, and keeps the last 30 days. **⋯ → 🗄 Backups** lists them with **Download** and
@@ -114,8 +119,8 @@ New keys make every device turn notifications on again.
 The Worker also serves an MCP server at `/mcp`, opened with an access token from **⋯ → 👤 Account** (until you set up
 your account, the shared password works too). It gives an AI assistant these tools:
 `list_matrices`, `list_tasks` (filter by matrix, quadrant, open or done, overdue/today/week, text), `add_task` (with an
-optional deadline `due_date` + `due_time`), `update_task`, `complete_task`, `delete_task`, `add_matrix` and
-`rename_matrix`. Changes show up in an open app when you switch back to it, or within 30 seconds. If you edit the
+optional deadline `due_date` + `due_time`), `update_task`, `complete_task`, `delete_task`, `add_matrix`,
+`rename_matrix`, and `list_deleted` and `restore_deleted` for Recently deleted. Changes show up in an open app when you switch back to it, or within 30 seconds. If you edit the
 app in the same moment, your app edit is refused and the app asks you to redo it. Nothing is silently overwritten.
 "Today" uses the `TIME_ZONE` variable in `wrangler.jsonc`.
 
@@ -149,8 +154,9 @@ files private. Create one token per tool, so you can revoke one without the othe
   - `state/`: the whole saved state, matrices and goals together as one revision. `validate.js` checks a save with the matrix and goal rules, and `store.js` loads and saves it in D1.
   - `account/`: sign-in. `auth.js` finds the session behind a request, `api.js` holds the account routes, `store.js` keeps the account and sessions in D1, and `passwords.js` hashes passwords and tokens.
   - `reminders/`: `due.js` decides what is due, `scheduler.js` runs it every 5 minutes, `notify.js` sends through `webpush.js` and `email.js`, `push-api.js` handles device subscriptions, and `store.js` keeps their D1 tables.
+  - `deleted/`: Recently deleted. `detect.js` finds what a save removed, `restore.js` puts one item back, `store.js` keeps the D1 table, and `api.js` lists and restores over HTTP.
   - `backups/`: `backup.js` writes and reads the nightly R2 backups, and `api.js` lists and downloads them.
-  - `mcp/`: `server.js` speaks the MCP protocol, `tools.js` runs a tool by name, `matrix-tools.js` and `goal-tools.js` hold the tools, `arguments.js` the shared argument checks, and `views.js` how tasks and goals are shown to the AI.
+  - `mcp/`: `server.js` speaks the MCP protocol, `tools.js` runs a tool by name, `matrix-tools.js`, `goal-tools.js` and `deleted-tools.js` hold the tools, `arguments.js` the shared argument checks, and `views.js` how tasks and goals are shown to the AI.
 - `migrations/`: the D1 schema.
 - `test/`: mirrors the `src/` folders, with shared fakes in `test/helpers/`. Run with `npm test` (Node's built-in test runner, no install needed).
 

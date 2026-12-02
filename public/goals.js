@@ -189,7 +189,7 @@ function goalMenu(anchor, goal){
     {label: goal.done ? "↩ Reopen goal" : "✓ Mark goal finished", fn: () => { goal.done = !goal.done; render(); toast(goal.done ? "Goal finished 🎉" : "Goal reopened"); }},
     "-",
     {label: "🗑 Delete goal", color: "var(--q1)", fn: async () => {
-      if (!await askConfirm("Delete goal?", `“${goal.title}” is removed. Its ${plural(goalTasks(goal).length, "task")} stay in the matrix without a goal.`)) return;
+      if (!await askConfirm("Delete goal?", `“${goal.title}” is removed. Its ${plural(goalTasks(goal).length, "task")} stay in the matrix without a goal. ${RESTORE_HINT}`)) return;
       goalTasks(goal).forEach(t => { t.goalId = ""; t.stageId = ""; });
       S.goals = S.goals.filter(g => g.id !== goal.id); S.openGoal = null; render();
     }},
@@ -207,7 +207,7 @@ function stageMenu(anchor, goal, stageId){
     "-",
     {label: "Delete stage", color: "var(--q1)", fn: async () => {
       const tasks = S.tasks.filter(t => t.stageId === stage.id);
-      if (!await askConfirm("Delete stage?", `“${stage.title}” is removed. Its ${plural(tasks.length, "task")} move to No stage.`)) return;
+      if (!await askConfirm("Delete stage?", `“${stage.title}” is removed. Its ${plural(tasks.length, "task")} move to No stage. ${RESTORE_HINT}`)) return;
       tasks.forEach(t => { t.stageId = ""; });
       goal.stages = goal.stages.filter(s => s.id !== stage.id); render();
     }},
