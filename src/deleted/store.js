@@ -14,6 +14,12 @@ export async function listDeleted(db) {
   return results.map(entryFromRow).sort((a, b) => b.deletedAt - a.deletedAt);
 }
 
+// Only the ids, for saves: parsing every stored payload on each save would be wasted work.
+export async function listDeletedItemIds(db) {
+  const { results } = await db.prepare("SELECT id, item_id FROM deleted_items").all();
+  return results.map(row => ({ id: row.id, itemId: row.item_id }));
+}
+
 // Statements for one save: record what `after` lost compared with `before`, and drop entries whose item is back.
 export function deletedChangeStatements(db, { before, after, existing, now, newId }) {
   const insert = db.prepare(INSERT_SQL);

@@ -2,7 +2,7 @@
 import { insertSql, rowValues, itemFromRow } from "../shared/columns.js";
 import { BOARD_COLUMNS, TASK_MATRIX_COLUMNS } from "../matrix/rows.js";
 import { GOAL_COLUMNS, STAGE_COLUMNS, TASK_GOAL_COLUMNS, goalsFromRows, stagesWithGoal } from "../goals/rows.js";
-import { listDeleted, deletedChangeStatements } from "../deleted/store.js";
+import { listDeletedItemIds, deletedChangeStatements } from "../deleted/store.js";
 
 const TASK_COLUMNS = [...TASK_MATRIX_COLUMNS, ...TASK_GOAL_COLUMNS];
 const SELECT_REV = "SELECT rev FROM meta WHERE id = 1";
@@ -33,7 +33,7 @@ export async function loadState(db) {
 // this is a single-owner app, so that window is accepted. The batch itself is one transaction, and it also records
 // what the save removed in Recently deleted, so a save never lands without that record.
 export async function saveState(db, state, expectedRev, { now = Date.now(), newId = () => crypto.randomUUID() } = {}) {
-  const [before, existing] = await Promise.all([loadState(db), listDeleted(db)]);
+  const [before, existing] = await Promise.all([loadState(db), listDeletedItemIds(db)]);
   const { rev } = before;
   if (rev !== expectedRev) return { ok: false, rev };
   const { boards, tasks, goals } = state;
