@@ -8,6 +8,7 @@ import { writeDailyBackup } from "./backups/backup.js";
 import { handleBackupApi } from "./backups/api.js";
 import { validateState } from "./state/validate.js";
 import { loadState, saveState } from "./state/store.js";
+import { purgeDeleted, KEEP_DELETED_MS } from "./deleted/store.js";
 import { handleMcp } from "./mcp/server.js";
 import { json, error, readJsonBody } from "./shared/http.js";
 import { handlePushApi } from "./reminders/push-api.js";
@@ -99,6 +100,12 @@ async function backUp(env, now) {
   console.log(`Daily backup ${date} saved${deleted.length ? `; removed ${deleted.join(", ")}` : ""}`);
 }
 
+// The daily job: forget Recently deleted entries past their 30 days, then back up.
+async function runDaily(env, now) {
+  await purgeDeleted(env.DB, now - KEEP_DELETED_MS);
+  await backUp(env, now);
+}
+
 function sendDueReminders(env, now) {
   const store = createReminderStore(env.DB);
   return runReminders({
@@ -123,7 +130,7 @@ export default {
   },
 
   async scheduled(controller, env, ctx) {
-    const job = controller.cron === BACKUP_CRON ? backUp : sendDueReminders;
+    const job = controller.cron === BACKUP_CRON ? runDaily : sendDueReminders;
     ctx.waitUntil(job(env, controller.scheduledTime));
   },
 };

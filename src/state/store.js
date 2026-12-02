@@ -2,6 +2,7 @@
 import { insertSql, rowValues, itemFromRow } from "../shared/columns.js";
 import { BOARD_COLUMNS, TASK_MATRIX_COLUMNS } from "../matrix/rows.js";
 import { GOAL_COLUMNS, STAGE_COLUMNS, TASK_GOAL_COLUMNS, goalsFromRows, stagesWithGoal } from "../goals/rows.js";
+import { listDeleted, deletedChangeStatements } from "../deleted/store.js";
 
 const TASK_COLUMNS = [...TASK_MATRIX_COLUMNS, ...TASK_GOAL_COLUMNS];
 const SELECT_REV = "SELECT rev FROM meta WHERE id = 1";
@@ -29,10 +30,13 @@ export async function loadState(db) {
 
 // Saves only when the caller started from the latest revision, so a device holding an old copy cannot
 // overwrite newer changes. The revision read and the batch are separate calls; the gap is milliseconds and
-// this is a single-owner app, so that window is accepted. The batch itself is one transaction.
-export async function saveState(db, { boards, tasks, goals }, expectedRev) {
-  const rev = await currentRev(db);
+// this is a single-owner app, so that window is accepted. The batch itself is one transaction, and it also records
+// what the save removed in Recently deleted, so a save never lands without that record.
+export async function saveState(db, state, expectedRev, { now = Date.now(), newId = () => crypto.randomUUID() } = {}) {
+  const [before, existing] = await Promise.all([loadState(db), listDeleted(db)]);
+  const { rev } = before;
   if (rev !== expectedRev) return { ok: false, rev };
+  const { boards, tasks, goals } = state;
   const nextRev = rev + 1;
   const insert = (table, columns) => {
     const statement = db.prepare(insertSql(table, columns));
@@ -52,6 +56,7 @@ export async function saveState(db, { boards, tasks, goals }, expectedRev) {
     ...goals.map(insertGoal),
     ...stagesWithGoal(goals).map(({ stage, position }) => insertStage(stage, position)),
     ...tasks.map(insertTask),
+    ...deletedChangeStatements(db, { before, after: state, existing, now, newId }),
   ]);
   return { ok: true, rev: nextRev };
 }

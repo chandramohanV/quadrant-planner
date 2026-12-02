@@ -168,3 +168,12 @@ test("the daily cron writes a backup instead of sending reminders", async () => 
   await waits[0];
   assert.deepEqual(puts, ["backups/2026-12-01.json"]);
 });
+
+test("the daily cron purges Recently deleted entries older than 30 days, even without a backup bucket", async () => {
+  const db = createFakeD1();
+  const waits = [];
+  const scheduledTime = Date.parse("2026-12-01T02:00:00Z");
+  await worker.scheduled({ cron: "0 3 * * *", scheduledTime }, envWith(db), { waitUntil: p => waits.push(p) });
+  await waits[0];
+  assert.deepEqual(db.runs, [{ sql: "DELETE FROM deleted_items WHERE deleted_at < ?", args: [scheduledTime - 30 * 24 * 3600 * 1000] }]);
+});
