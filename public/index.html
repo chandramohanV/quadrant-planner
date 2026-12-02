@@ -55,6 +55,8 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .board.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .board .n{font-size:12.5px;opacity:.75;font-weight:500;font-variant-numeric:tabular-nums}
 .board.add{border-style:dashed}
+.board.goal.on{background:var(--q2);border-color:var(--q2);color:#fff}
+.board.goal .gt{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Matrix: one surface split by the axes. The grid gap, painted in --axis, draws the cross. */
 .axis{display:grid;grid-template-columns:28px 1fr 1fr;gap:3px;margin-bottom:8px;color:var(--muted);font-size:13px;font-weight:600}
 .axis span{text-align:center}

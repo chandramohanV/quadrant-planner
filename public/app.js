@@ -474,6 +474,7 @@ function sortTasks(arr){
   return arr.slice().sort((a,b)=> (a.done-b.done) || ((a.date||"9999")+(a.time||"99")).localeCompare((b.date||"9999")+(b.time||"99")) || a.created-b.created);
 }
 function renderBoards(){
+  if (S.view === "goals"){ $("#boards").innerHTML = goalTabsHTML(); return; }
   const counts = id => S.tasks.filter(t=>t.boardId===id && !t.done).length;
   let h = "";
   const filters = S.view !== "matrix";

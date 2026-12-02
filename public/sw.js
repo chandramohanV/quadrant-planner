@@ -1,5 +1,5 @@
 // Offline cache for the app shell, plus reminder notifications. API calls always go to the network so tasks are never served stale.
-const CACHE = "quadrant-v6";
+const CACHE = "quadrant-v7";
 const ASSETS = ["./", "index.html", "theme.js", "sync.js", "goals.js", "app.js", "manifest.webmanifest", "icon.svg", "fonts/atkinson-hyperlegible-next-latin.woff2"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x))))); self.clients.claim(); });

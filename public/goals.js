@@ -48,7 +48,8 @@ function goalMetaHTML(goal){
 
 function goalCardHTML(goal){
   const next = nextStep(goal);
-  const nextText = next ? `Next: ${esc(next.title)}` : goalTasks(goal).length ? "Every one-off task is done" : "Add the first task";
+  const hasOneOff = goalProgress(goal).total > 0;
+  const nextText = next ? `Next: ${esc(next.title)}` : hasOneOff ? "Every one-off task is done" : "Add the first task";
   const practice = goalTasks(goal).filter(t => t.repeat)
     .map(t => `<span class="tag">🔁 ${esc(t.title)}${t.streak ? ` 🔥 ${t.streak}` : ""}</span>`).join("");
   return `<article class="gcard" data-goal-open="${esc(goal.id)}" tabindex="0" role="button" aria-label="Open goal ${esc(goal.title)}">
@@ -60,11 +61,19 @@ function goalCardHTML(goal){
   </article>`;
 }
 
+// The tab row of the Goals view, in place of the matrix tabs: all goals, one tab per open goal, and New goal.
+function goalTabsHTML(){
+  const openTasks = goal => goalTasks(goal).filter(t => !t.done).length;
+  const shown = S.goals.filter(g => !g.done || g.id === S.openGoal);
+  return `<button class="board goal ${S.openGoal ? "" : "on"}" data-goal-tab="">All goals <span class="n">${S.goals.length}</span></button>`
+    + shown.map(g => `<button class="board goal ${g.id === S.openGoal ? "on" : ""}" data-goal-tab="${esc(g.id)}">🎯 <span class="gt">${esc(g.title)}</span> <span class="n">${openTasks(g)}</span></button>`).join("")
+    + `<button class="board add" data-goal-new>+ New goal</button>`;
+}
+
 function renderGoalList(){
-  const visible = S.goals.filter(g => S.listBoard === "all" || g.boardId === S.listBoard);
-  const active = visible.filter(g => !g.done), finished = visible.filter(g => g.done);
-  let h = `<div class="ghead2"><h2 class="gtitle">Goals</h2><button class="btn primary" data-goal-new>+ New goal</button></div>`;
-  if (!visible.length) {
+  const active = S.goals.filter(g => !g.done), finished = S.goals.filter(g => g.done);
+  let h = `<div class="ghead2"><h2 class="gtitle">Goals</h2></div>`;
+  if (!S.goals.length) {
     h += `<div class="gempty"><p>Set a goal: something you want to learn or achieve. Break it into stages, add the tasks for each stage, and add practice that repeats every day or week.</p></div>`;
   } else {
     h += `<div class="ggrid">${active.map(goalCardHTML).join("")}</div>`;
@@ -219,12 +228,16 @@ function addGoalTask(goal, form, title){
 }
 
 function initGoalEvents(){
+  $("#boards").addEventListener("click", e => {
+    const tab = e.target.closest("[data-goal-tab]");
+    if (tab){ S.openGoal = tab.dataset.goalTab || null; render(); window.scrollTo(0, 0); return; }
+    if (e.target.closest("[data-goal-new]")) openGoalEditor();
+  });
   const main = $("#main");
   main.addEventListener("click", e => {
     const open = e.target.closest("[data-goal-open]");
     if (open){ S.openGoal = open.dataset.goalOpen; render(); window.scrollTo(0, 0); return; }
     if (e.target.closest("[data-goal-back]")){ S.openGoal = null; render(); return; }
-    if (e.target.closest("[data-goal-new]")) return openGoalEditor();
     const goalButton = e.target.closest("[data-goal-menu]");
     if (goalButton) return goalMenu(goalButton, goalById(goalButton.dataset.goalMenu));
     const stageButton = e.target.closest("[data-stage-menu]");
