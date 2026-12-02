@@ -5,16 +5,17 @@ import { createFakeD1 } from "./fake-d1.js";
 
 const validTask = (over = {}) => ({ id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "2026-11-27",
   time: "09:00", dur: 30, done: false, created: 1764000000000, ...over });
-const validState = (over = {}) => ({ boards: [{ id: "b1", name: "Personal" }], tasks: [validTask()], ...over });
+const validState = (over = {}) => ({ boards: [{ id: "b1", name: "Personal" }], tasks: [validTask()], goals: [], ...over });
 
-const withReminderDefaults = state => ({ ...state, tasks: state.tasks.map(t => ({ remindBy: [], remindBefore: 60, remindAt: "", ...t })) });
+const TASK_DEFAULTS = { remindBy: [], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0 };
+const withReminderDefaults = state => ({ ...state, goals: state.goals ?? [], tasks: state.tasks.map(t => ({ ...TASK_DEFAULTS, ...t })) });
 
 test("validateState accepts a valid state", () => {
   assert.deepEqual(validateState(validState()), { ok: true, state: withReminderDefaults(validState()) });
 });
 
 test("validateState accepts empty lists", () => {
-  assert.equal(validateState({ boards: [], tasks: [] }).ok, true);
+  assert.equal(validateState({ boards: [], tasks: [], goals: [] }).ok, true);
 });
 
 test("validateState drops unknown fields", () => {
@@ -61,14 +62,15 @@ test("saveState replaces all rows in one batch and bumps the revision", async ()
   const result = await saveState(db, withReminderDefaults(validState({ boards: [{ id: "b1", name: "P" }, { id: "b2", name: "W" }] })), 4);
   assert.deepEqual(result, { ok: true, rev: 5 });
   assert.equal(db.batches.length, 1);
-  const [bump, first, second, ...inserts] = db.batches[0];
+  const [bump, ...rest] = db.batches[0];
   assert.match(bump.sql, /^UPDATE meta SET rev/);
   assert.deepEqual(bump.args, [5, 4]);
-  assert.match(first.sql, /^DELETE FROM tasks/);
-  assert.match(second.sql, /^DELETE FROM boards/);
+  // Children are deleted before their parents.
+  assert.deepEqual(rest.slice(0, 4).map(s => s.sql), ["DELETE FROM tasks", "DELETE FROM stages", "DELETE FROM goals", "DELETE FROM boards"]);
+  const inserts = rest.slice(4);
   assert.equal(inserts.length, 3);
   assert.deepEqual(inserts[1].args, ["b2", "W", 1]);
-  assert.deepEqual(inserts[2].args, ["t1", "b1", 2, "Plan", "", "2026-11-27", "09:00", 30, 0, 1764000000000, 0, "", 60, ""]);
+  assert.deepEqual(inserts[2].args, ["t1", "b1", 2, "Plan", "", "2026-11-27", "09:00", 30, 0, 1764000000000, 0, "", 60, "", "", "", "", 0, 0]);
 });
 
 test("saveState refuses a stale revision and writes nothing", async () => {
@@ -110,7 +112,7 @@ test("saveState writes remind columns", async () => {
   await saveState(db, state, 0);
   const insertTask = db.batches[0].at(-1);
   assert.match(insertTask.sql, /remind_by, remind_before, remind_at/);
-  assert.deepEqual(insertTask.args.slice(-3), ["phone,email", 1440, ""]);
+  assert.deepEqual(insertTask.args.slice(11, 14), ["phone,email", 1440, ""]);
 });
 
 test("loadState maps remind columns", async () => {
@@ -161,4 +163,66 @@ test("followQuadrant keeps reminders the owner changed", () => {
   assert.deepEqual(followQuadrant(custom, 3), { ...custom, q: 3 });
   const exact = validTask({ q: 1, ...reminderDefaults(1), remindAt: "2026-11-27T08:30" });
   assert.deepEqual(followQuadrant(exact, 4), { ...exact, q: 4 });
+});
+
+const goal = (over = {}) => ({ id: "g1", boardId: "b1", title: "Learn Spanish", why: "Trip", targetDate: "2027-03-31", done: false,
+  created: 1, stages: [{ id: "s1", title: "Basics" }, { id: "s2", title: "Conversation" }], ...over });
+
+test("a save without goals is refused so an out-of-date app can't wipe them", () => {
+  const { goals, ...noGoals } = validState();
+  const result = validateState(noGoals);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /reload/i);
+});
+
+test("validateState keeps goals with their stages and links tasks to them", () => {
+  const result = validateState(validState({ goals: [goal()], tasks: [validTask({ goalId: "g1", stageId: "s2", repeat: "daily", streak: 3, doneCount: 9 })] }));
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.state.goals, [goal()]);
+  const [task] = result.state.tasks;
+  assert.deepEqual([task.goalId, task.stageId, task.repeat, task.streak, task.doneCount], ["g1", "s2", "daily", 3, 9]);
+});
+
+test("validateState refuses broken goal links", () => {
+  const bad = [
+    validState({ goals: [goal({ boardId: "nope" })] }),
+    validState({ goals: [goal()], tasks: [validTask({ goalId: "missing" })] }),
+    validState({ goals: [goal()], tasks: [validTask({ goalId: "g1", stageId: "other" })] }),
+    validState({ goals: [goal()], tasks: [validTask({ stageId: "s1" })] }),
+    validState({ boards: [{ id: "b1", name: "P" }, { id: "b2", name: "W" }], goals: [goal()], tasks: [validTask({ boardId: "b2", goalId: "g1" })] }),
+    validState({ goals: [goal(), goal({ id: "g2", stages: [{ id: "s1", title: "Dup" }] })] }),
+    validState({ goals: [goal({ targetDate: "soon" })] }),
+    validState({ tasks: [validTask({ repeat: "hourly" })] }),
+    validState({ tasks: [validTask({ repeat: "daily", date: "" })] }),
+    validState({ tasks: [validTask({ streak: -1 })] }),
+  ];
+  for (const state of bad) assert.equal(validateState(state).ok, false, JSON.stringify(state).slice(0, 160));
+});
+
+test("loadState nests stages in their goals in order", async () => {
+  const db = createFakeD1({
+    boards: [{ id: "b1", name: "Personal", position: 0 }],
+    tasks: [{ id: "t1", board_id: "b1", q: 2, title: "Plan", notes: "", date: "2026-12-01", time: "", dur: 30, done: 0, created: 1,
+      position: 0, remind_by: "", remind_before: 60, remind_at: "", goal_id: "g1", stage_id: "s1", repeat: "weekly", streak: 2, done_count: 5 }],
+    goals: [{ id: "g1", board_id: "b1", title: "Learn Spanish", why: "Trip", target_date: "2027-03-31", done: 0, created: 1, position: 0 }],
+    stages: [{ id: "s2", goal_id: "g1", title: "Conversation", position: 1 }, { id: "s1", goal_id: "g1", title: "Basics", position: 0 }],
+  });
+  const state = await loadState(db);
+  assert.deepEqual(state.goals, [goal()]);
+  const [task] = state.tasks;
+  assert.deepEqual([task.goalId, task.stageId, task.repeat, task.streak, task.doneCount], ["g1", "s1", "weekly", 2, 5]);
+});
+
+test("saveState replaces goals and stages in the same batch", async () => {
+  const db = createFakeD1({ rev: 0 });
+  const { state } = validateState(validState({ goals: [goal()], tasks: [validTask({ goalId: "g1", stageId: "s1" })] }));
+  await saveState(db, state, 0);
+  const sql = db.batches[0].map(s => s.sql);
+  assert.ok(sql.includes("DELETE FROM goals") && sql.includes("DELETE FROM stages"));
+  const goalInsert = db.batches[0].find(s => /INSERT INTO goals/.test(s.sql));
+  assert.deepEqual(goalInsert.args, ["g1", "b1", "Learn Spanish", "Trip", "2027-03-31", 0, 1, 0]);
+  const stageArgs = db.batches[0].filter(s => /INSERT INTO stages/.test(s.sql)).map(s => s.args);
+  assert.deepEqual(stageArgs, [["s1", "g1", "Basics", 0], ["s2", "g1", "Conversation", 1]]);
+  const taskInsert = db.batches[0].find(s => /INSERT INTO tasks/.test(s.sql));
+  assert.deepEqual(taskInsert.args.slice(-5), ["g1", "s1", "", 0, 0]);
 });

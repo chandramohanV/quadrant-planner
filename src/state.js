@@ -1,4 +1,6 @@
-// Validates the app's {boards, tasks} state and maps it to and from D1 rows.
+// Validates the app's {boards, tasks, goals} state and maps it to and from D1 rows.
+import { isRealDate } from "./dates.js";
+import { REPEATS } from "./repeat.js";
 
 const isString = value => typeof value === "string";
 const isInteger = value => Number.isInteger(value);
@@ -42,7 +44,18 @@ export function followQuadrant(task, q) {
   return hasQuadrantDefaults(task) ? { ...task, q, ...reminderDefaults(q) } : { ...task, q };
 }
 
+const isOptionalId = value => value === "" || isId(value);
+const isRepeat = value => value === "" || REPEATS.includes(value);
+const isCount = value => isInteger(value) && value >= 0;
+const isOptionalDate = value => value === "" || isRealDate(value);
+const isStages = value => Array.isArray(value) && value.every(s => isPlainObject(s) && isId(s.id) && isString(s.title));
+
 const BOARD_FIELDS = { id: isId, name: isString };
+const GOAL_FIELDS = {
+  id: isId, boardId: isId, title: isString, why: isString, targetDate: isOptionalDate, done: isBoolean, created: isInteger,
+  stages: isStages,
+};
+const OUT_OF_DATE_APP = "This version of the app is out of date. Reload the page, then make your change again.";
 const TASK_FIELDS = {
   id: isId, boardId: isId, q: isQuadrant, title: isString, notes: isString,
   date: isString, time: isString, dur: isInteger, done: isBoolean, created: isInteger,
@@ -52,9 +65,16 @@ const TASK_OPTIONAL_FIELDS = {
   remindBy: { check: isRemindBy, fallback: () => [] },
   remindBefore: { check: isRemindBefore, fallback: () => DEFAULT_REMIND_BEFORE },
   remindAt: { check: isRemindAt, fallback: () => "" },
+  goalId: { check: isOptionalId, fallback: () => "" },
+  stageId: { check: isOptionalId, fallback: () => "" },
+  repeat: { check: isRepeat, fallback: () => "" },
+  streak: { check: isCount, fallback: () => 0 },
+  doneCount: { check: isCount, fallback: () => 0 },
 };
 
-const isPlainObject = value => typeof value === "object" && value !== null && !Array.isArray(value);
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 // Returns the item with only the known fields, or the name of the first field that fails its check.
 function pickFields(item, fields, optionalFields) {
@@ -86,15 +106,49 @@ function validateList(list, fields, label, optionalFields = {}) {
   return { items, ids };
 }
 
+function goalProblem(goals, boardIds) {
+  const stageIds = new Set();
+  for (const goal of goals) {
+    if (!boardIds.has(goal.boardId)) return `goal "${goal.id}" points to a board that does not exist`;
+    for (const stage of goal.stages) {
+      if (stageIds.has(stage.id)) return `stage id "${stage.id}" is repeated`;
+      stageIds.add(stage.id);
+    }
+  }
+  return null;
+}
+
+function taskProblem(task, boardIds, goalsById) {
+  if (!boardIds.has(task.boardId)) return `task "${task.id}" points to a board that does not exist`;
+  if (task.repeat && !isRealDate(task.date)) return `task "${task.id}" repeats, so it needs a date`;
+  if (task.stageId && !task.goalId) return `task "${task.id}" has a stage but no goal`;
+  if (!task.goalId) return null;
+  const goal = goalsById.get(task.goalId);
+  if (!goal) return `task "${task.id}" points to a goal that does not exist`;
+  if (goal.boardId !== task.boardId) return `task "${task.id}" is in a different matrix from its goal`;
+  if (task.stageId && !goal.stages.some(s => s.id === task.stageId)) return `task "${task.id}" points to a stage outside its goal`;
+  return null;
+}
+
 export function validateState(body) {
-  if (!isPlainObject(body)) return { ok: false, error: "Body must be a JSON object with boards and tasks" };
+  if (!isPlainObject(body)) return { ok: false, error: "Body must be a JSON object with boards, tasks and goals" };
+  // Older app versions don't know goals; saving their copy would delete every goal, so refuse it.
+  if (!Array.isArray(body.goals)) return { ok: false, error: OUT_OF_DATE_APP };
   const boards = validateList(body.boards, BOARD_FIELDS, "board");
   if (boards.error) return { ok: false, error: boards.error };
+  const goals = validateList(body.goals, GOAL_FIELDS, "goal");
+  if (goals.error) return { ok: false, error: goals.error };
+  const goalItems = goals.items.map(g => ({ ...g, stages: g.stages.map(({ id, title }) => ({ id, title })) }));
   const tasks = validateList(body.tasks, TASK_FIELDS, "task", TASK_OPTIONAL_FIELDS);
   if (tasks.error) return { ok: false, error: tasks.error };
-  const orphan = tasks.items.find(task => !boards.ids.has(task.boardId));
-  if (orphan) return { ok: false, error: `task "${orphan.id}" points to a board that does not exist` };
-  return { ok: true, state: { boards: boards.items, tasks: tasks.items } };
+  const linkError = goalProblem(goalItems, boards.ids);
+  if (linkError) return { ok: false, error: linkError };
+  const goalsById = new Map(goalItems.map(g => [g.id, g]));
+  for (const task of tasks.items) {
+    const problem = taskProblem(task, boards.ids, goalsById);
+    if (problem) return { ok: false, error: problem };
+  }
+  return { ok: true, state: { boards: boards.items, tasks: tasks.items, goals: goalItems } };
 }
 
 const boardFromRow = row => ({ id: row.id, name: row.name });
@@ -103,7 +157,18 @@ const taskFromRow = row => ({
   dur: row.dur, done: row.done === 1, created: row.created,
   remindBy: row.remind_by ? row.remind_by.split(",") : [], remindBefore: row.remind_before ?? DEFAULT_REMIND_BEFORE,
   remindAt: row.remind_at ?? "",
+  goalId: row.goal_id ?? "", stageId: row.stage_id ?? "", repeat: row.repeat ?? "", streak: row.streak ?? 0,
+  doneCount: row.done_count ?? 0,
 });
+
+function goalsFromRows(goalRows, stageRows) {
+  const byPosition = (a, b) => a.position - b.position;
+  return [...goalRows].sort(byPosition).map(row => ({
+    id: row.id, boardId: row.board_id, title: row.title, why: row.why, targetDate: row.target_date, done: row.done === 1,
+    created: row.created,
+    stages: stageRows.filter(s => s.goal_id === row.id).sort(byPosition).map(s => ({ id: s.id, title: s.title })),
+  }));
+}
 
 const SELECT_REV = "SELECT rev FROM meta WHERE id = 1";
 
@@ -113,35 +178,48 @@ async function currentRev(db) {
 }
 
 export async function loadState(db) {
-  const [rev, boards, tasks] = await Promise.all([
+  const [rev, boards, tasks, goals, stages] = await Promise.all([
     currentRev(db),
     db.prepare("SELECT * FROM boards ORDER BY position").all(),
     db.prepare("SELECT * FROM tasks ORDER BY position").all(),
+    db.prepare("SELECT * FROM goals ORDER BY position").all(),
+    db.prepare("SELECT * FROM stages ORDER BY position").all(),
   ]);
-  return { rev, boards: boards.results.map(boardFromRow), tasks: tasks.results.map(taskFromRow) };
+  return {
+    rev, boards: boards.results.map(boardFromRow), tasks: tasks.results.map(taskFromRow),
+    goals: goalsFromRows(goals.results, stages.results),
+  };
 }
 
 const INSERT_BOARD = "INSERT INTO boards (id, name, position) VALUES (?, ?, ?)";
-const INSERT_TASK = "INSERT INTO tasks (id, board_id, q, title, notes, date, time, dur, done, created, position, remind_by, remind_before, remind_at) "
-  + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+const INSERT_TASK = "INSERT INTO tasks (id, board_id, q, title, notes, date, time, dur, done, created, position, remind_by, remind_before, remind_at, "
+  + "goal_id, stage_id, repeat, streak, done_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+const INSERT_GOAL = "INSERT INTO goals (id, board_id, title, why, target_date, done, created, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+const INSERT_STAGE = "INSERT INTO stages (id, goal_id, title, position) VALUES (?, ?, ?, ?)";
 
 // Saves only when the caller started from the latest revision, so a device holding an old copy cannot
 // overwrite newer changes. The revision read and the batch are separate calls; the gap is milliseconds and
 // this is a single-owner app, so that window is accepted. The batch itself is one transaction.
-export async function saveState(db, { boards, tasks }, expectedRev) {
+export async function saveState(db, { boards, tasks, goals }, expectedRev) {
   const rev = await currentRev(db);
   if (rev !== expectedRev) return { ok: false, rev };
   const nextRev = rev + 1;
   const insertBoard = db.prepare(INSERT_BOARD);
   const insertTask = db.prepare(INSERT_TASK);
+  const insertGoal = db.prepare(INSERT_GOAL);
+  const insertStage = db.prepare(INSERT_STAGE);
   await db.batch([
     db.prepare("UPDATE meta SET rev = ? WHERE rev = ?").bind(nextRev, rev),
     db.prepare("DELETE FROM tasks"),
+    db.prepare("DELETE FROM stages"),
+    db.prepare("DELETE FROM goals"),
     db.prepare("DELETE FROM boards"),
     ...boards.map((b, position) => insertBoard.bind(b.id, b.name, position)),
+    ...goals.map((g, position) => insertGoal.bind(g.id, g.boardId, g.title, g.why, g.targetDate, g.done ? 1 : 0, g.created, position)),
+    ...goals.flatMap(g => g.stages.map((s, position) => insertStage.bind(s.id, g.id, s.title, position))),
     ...tasks.map((t, position) => insertTask.bind(
       t.id, t.boardId, t.q, t.title, t.notes, t.date, t.time, t.dur, t.done ? 1 : 0, t.created, position,
-      t.remindBy.join(","), t.remindBefore, t.remindAt)),
+      t.remindBy.join(","), t.remindBefore, t.remindAt, t.goalId, t.stageId, t.repeat, t.streak, t.doneCount)),
   ]);
   return { ok: true, rev: nextRev };
 }

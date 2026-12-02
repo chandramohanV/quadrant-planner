@@ -1,5 +1,5 @@
 // Daily backups of all matrices and tasks to an R2 bucket, in the same format as the app's Export backup.
-import { todayIn, addDays } from "./tools.js";
+import { todayIn, addDays } from "./dates.js";
 
 const PREFIX = "backups/";
 const KEEP_DAYS = 30;
@@ -41,9 +41,9 @@ async function pruneBefore(bucket, oldestKept) {
 
 // One file per day (named by the owner's local date); a second run the same day replaces it.
 export async function writeDailyBackup({ store, bucket, now, timeZone }) {
-  const { boards, tasks } = await store.loadState();
+  const { boards, tasks, goals } = await store.loadState();
   const date = todayIn(timeZone, new Date(now));
-  const body = JSON.stringify({ exportedAt: new Date(now).toISOString(), boards, tasks }, null, 2);
+  const body = JSON.stringify({ exportedAt: new Date(now).toISOString(), boards, tasks, goals }, null, 2);
   await bucket.put(keyFor(date), body, { httpMetadata: { contentType: "application/json" } });
   const deleted = await pruneBefore(bucket, addDays(date, 1 - KEEP_DAYS));
   return { date, deleted };

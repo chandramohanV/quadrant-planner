@@ -6,6 +6,7 @@ const baseState = () => ({
   rev: 4,
   boards: [{ id: "b1", name: "Personal" }],
   tasks: [{ id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: false, created: 1 }],
+  goals: [],
 });
 
 // In-memory store with the same contract as D1's loadState/saveState; `beforeSave` can simulate another writer.
@@ -80,9 +81,9 @@ test("unknown method returns -32601", async () => {
   assert.equal(body.error.code, -32601);
 });
 
-test("tools/list returns 8 tools without internal flags", async () => {
+test("tools/list returns 11 tools without internal flags", async () => {
   const { body } = await send(rpc("tools/list"));
-  assert.equal(body.result.tools.length, 8);
+  assert.equal(body.result.tools.length, 11);
   for (const tool of body.result.tools) assert.deepEqual(Object.keys(tool).sort(), ["description", "inputSchema", "name"]);
 });
 

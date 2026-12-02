@@ -1,6 +1,7 @@
 // Decides which reminders are due: a lead time before the deadline or an exact moment, in the owner's time zone,
 // each sent once per setting.
-import { QUADRANT_NAMES, todayIn, addDays, googleCalendarLink } from "./tools.js";
+import { QUADRANT_NAMES, googleCalendarLink } from "./tools.js";
+import { todayIn, addDays } from "./dates.js";
 
 const DATE_ONLY_TIME = "09:00";
 const MINUTE_MS = 60 * 1000;

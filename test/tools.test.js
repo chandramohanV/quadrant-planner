@@ -4,7 +4,8 @@ import { TOOLS, runTool, todayIn } from "../src/tools.js";
 
 const TODAY = "2026-11-27";
 const task = (over = {}) => ({ id: "t1", boardId: "b1", q: 2, title: "Plan roadmap", notes: "", date: "", time: "",
-  dur: 30, done: false, created: 1, remindBy: [], remindBefore: 60, remindAt: "", ...over });
+  dur: 30, done: false, created: 1, remindBy: [], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0,
+  doneCount: 0, ...over });
 const sampleState = () => ({
   boards: [{ id: "b1", name: "Personal" }, { id: "b2", name: "Work" }],
   tasks: [
@@ -14,15 +15,16 @@ const sampleState = () => ({
     task({ id: "t4", boardId: "b1", q: 4, title: "Old thing", done: true }),
     task({ id: "t5", boardId: "b1", q: 3, title: "Book trip", date: "2026-12-03" }),
   ],
+  goals: [],
 });
 let counter = 0;
 const call = (name, args = {}, state = sampleState()) =>
   runTool(name, args, { state, today: TODAY, newId: () => `new${++counter}`, now: 1000, timeZone: "Europe/Amsterdam" });
 const ids = result => result.result.tasks.map(t => t.id);
 
-test("TOOLS lists the 8 tools with input schemas", () => {
-  assert.deepEqual(TOOLS.map(t => t.name).sort(), ["add_matrix", "add_task", "complete_task", "delete_task",
-    "list_matrices", "list_tasks", "rename_matrix", "update_task"]);
+test("TOOLS lists the 11 tools with input schemas", () => {
+  assert.deepEqual(TOOLS.map(t => t.name).sort(), ["add_goal", "add_matrix", "add_stage", "add_task", "complete_task", "delete_task",
+    "list_goals", "list_matrices", "list_tasks", "rename_matrix", "update_task"]);
   for (const tool of TOOLS) assert.equal(tool.inputSchema.type, "object");
 });
 
@@ -50,7 +52,7 @@ test("list_tasks output uses friendly names", () => {
   const { calendar_link: link, ...rest } = t3;
   assert.match(link, /^https:\/\/calendar\.google\.com\//);
   assert.deepEqual(rest, { id: "t3", title: "Call bank", matrix: "Work", quadrant: 1, quadrant_name: "Do first",
-    due_date: TODAY, due_time: "09:00", duration_minutes: 30, notes: "", done: false, remind_by: [], remind_before: 60, remind_at: "" });
+    due_date: TODAY, due_time: "09:00", duration_minutes: 30, notes: "", done: false, remind_by: [], remind_before: 60, remind_at: "", goal: "", stage: "", repeat: "" });
 });
 
 test("list_tasks filters by matrix name, quadrant and status", () => {
@@ -76,7 +78,7 @@ test("add_task uses defaults", () => {
   assert.equal(ok, true);
   const added = state.tasks.at(-1);
   assert.deepEqual(added, { id: added.id, boardId: "b1", q: 1, title: "Write report", notes: "", date: "", time: "",
-    dur: 30, done: false, created: 1000, remindBy: ["phone", "email"], remindBefore: 60, remindAt: "" });
+    dur: 30, done: false, created: 1000, remindBy: ["phone", "email"], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0 });
   assert.equal(result.id, added.id);
   assert.equal(result.matrix, "Personal");
 });
@@ -85,7 +87,7 @@ test("add_task stores a deadline and options", () => {
   const { state } = call("add_task", { title: "Send invoice", matrix: "Work", quadrant: 2, due_date: "2026-11-28",
     due_time: "17:00", duration_minutes: 45, notes: "PDF" });
   assert.deepEqual(state.tasks.at(-1), { id: state.tasks.at(-1).id, boardId: "b2", q: 2, title: "Send invoice",
-    notes: "PDF", date: "2026-11-28", time: "17:00", dur: 45, done: false, created: 1000, remindBy: ["email"], remindBefore: 1440, remindAt: "" });
+    notes: "PDF", date: "2026-11-28", time: "17:00", dur: 45, done: false, created: 1000, remindBy: ["email"], remindBefore: 1440, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0 });
 });
 
 test("add_task ids are safe base-36", () => {
@@ -270,4 +272,89 @@ test("task view includes calendar_link for timed and all-day tasks", () => {
   assert.equal(allDay.searchParams.get("dates"), "20261203/20261204");
   assert.equal(allDay.searchParams.get("ctz"), null);
   assert.equal(call("list_tasks", { search: "roadmap" }).result.tasks[0].calendar_link, "");
+});
+
+/* ---------- goals ---------- */
+
+const spanish = { id: "g1", boardId: "b1", title: "Learn Spanish", why: "Trip", targetDate: "2027-03-31", done: false, created: 1,
+  stages: [{ id: "s1", title: "Basics" }, { id: "s2", title: "Conversation" }] };
+const goalState = () => ({ ...sampleState(), goals: [structuredClone(spanish)], tasks: [
+  ...sampleState().tasks,
+  task({ id: "g-t1", title: "100 words", goalId: "g1", stageId: "s1", done: true }),
+  task({ id: "g-t2", title: "Book tutor", goalId: "g1", stageId: "s2" }),
+  task({ id: "g-t3", title: "Practise 20 min", goalId: "g1", stageId: "s2", repeat: "daily", date: TODAY, streak: 4, doneCount: 12 }),
+] });
+
+test("add_goal in an existing matrix, with stages in order", () => {
+  const { state, result } = call("add_goal", { title: "Run a 10K", matrix: "Personal", why: "Health", target_date: "2027-05-01",
+    stages: ["Base", "Build", "Race"] });
+  const goal = state.goals.at(-1);
+  assert.deepEqual([goal.boardId, goal.title, goal.why, goal.targetDate, goal.stages.map(s => s.title)],
+    ["b1", "Run a 10K", "Health", "2027-05-01", ["Base", "Build", "Race"]]);
+  assert.equal(result.matrix, "Personal");
+});
+
+test("add_goal with new_matrix creates a matrix named after the goal", () => {
+  const { state, result } = call("add_goal", { title: "Ship side project", new_matrix: true });
+  const board = state.boards.at(-1);
+  assert.equal(board.name, "Ship side project");
+  assert.equal(state.goals.at(-1).boardId, board.id);
+  assert.equal(result.matrix, "Ship side project");
+});
+
+test("add_goal needs a matrix or new_matrix, and a real target date", () => {
+  assert.match(call("add_goal", { title: "X" }).error, /matrix.*new_matrix/);
+  assert.match(call("add_goal", { title: "X", new_matrix: true, target_date: "someday" }).error, /target_date/);
+});
+
+test("add_stage appends to a goal found by title", () => {
+  const { state } = call("add_stage", { goal: "learn spanish", title: "Trip-ready" }, goalState());
+  assert.deepEqual(state.goals[0].stages.map(s => s.title), ["Basics", "Conversation", "Trip-ready"]);
+});
+
+test("add_task into a goal and stage uses the goal's matrix and defaults to Schedule", () => {
+  const { state, result } = call("add_task", { title: "Watch a show", goal: "Learn Spanish", stage: "Conversation" }, goalState());
+  const added = state.tasks.at(-1);
+  assert.deepEqual([added.boardId, added.goalId, added.stageId, added.q], ["b1", "g1", "s2", 2]);
+  assert.deepEqual([result.goal, result.stage], ["Learn Spanish", "Conversation"]);
+});
+
+test("add_task refuses a goal from another matrix and an unknown stage", () => {
+  assert.match(call("add_task", { title: "x", goal: "g1", matrix: "Work" }, goalState()).error, /Personal/);
+  assert.match(call("add_task", { title: "x", goal: "g1", stage: "Nope" }, goalState()).error, /Basics, Conversation/);
+});
+
+test("a repeating task without a date starts today", () => {
+  const added = call("add_task", { title: "Stretch", repeat: "daily" }).state.tasks.at(-1);
+  assert.deepEqual([added.repeat, added.date], ["daily", TODAY]);
+  assert.match(call("add_task", { title: "x", repeat: "hourly" }).error, /daily, weekdays, weekly/);
+});
+
+test("complete_task on a repeating task records a session instead of finishing it", () => {
+  const { state, result } = call("complete_task", { id: "g-t3" }, goalState());
+  const practice = state.tasks.find(t => t.id === "g-t3");
+  assert.deepEqual([practice.done, practice.date, practice.streak, practice.doneCount], [false, "2026-11-28", 5, 13]);
+  assert.deepEqual([result.streak, result.sessions, result.next_date], [5, 13, "2026-11-28"]);
+});
+
+test("update_task links and unlinks a goal; moving matrix drops a goal from the old one", () => {
+  const linked = call("update_task", { id: "t1", goal: "Learn Spanish", stage: "Basics" }, goalState()).state;
+  assert.deepEqual([linked.tasks[0].goalId, linked.tasks[0].stageId], ["g1", "s1"]);
+  const unlinked = call("update_task", { id: "g-t2", goal: "" }, goalState()).state.tasks.find(t => t.id === "g-t2");
+  assert.deepEqual([unlinked.goalId, unlinked.stageId], ["", ""]);
+  const moved = call("update_task", { id: "g-t2", matrix: "Work" }, goalState()).state.tasks.find(t => t.id === "g-t2");
+  assert.deepEqual([moved.boardId, moved.goalId, moved.stageId], ["b2", "", ""]);
+});
+
+test("list_goals reports progress of one-off tasks, stages and practice", () => {
+  const { result } = call("list_goals", {}, goalState());
+  const [goal] = result.goals;
+  assert.deepEqual({ ...goal, stages: undefined, practice: undefined }, { id: "g1", title: "Learn Spanish", matrix: "Personal", why: "Trip",
+    target_date: "2027-03-31", done: false, progress: { done: 1, total: 2 }, stages: undefined, practice: undefined });
+  assert.deepEqual(goal.stages, [{ id: "s1", title: "Basics", open: 0, done: 1 }, { id: "s2", title: "Conversation", open: 2, done: 0 }]);
+  assert.deepEqual(goal.practice, [{ id: "g-t3", title: "Practise 20 min", repeat: "daily", next_date: TODAY, streak: 4, sessions: 12 }]);
+});
+
+test("list_tasks filters by goal", () => {
+  assert.deepEqual(ids(call("list_tasks", { goal: "Learn Spanish", status: "all" }, goalState())).sort(), ["g-t1", "g-t2", "g-t3"]);
 });

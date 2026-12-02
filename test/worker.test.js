@@ -14,7 +14,7 @@ const api = (path, { method = "GET", body, auth = SECRET, ifMatch = "0" } = {}) 
   body,
   headers: { ...(auth ? { Authorization: `Bearer ${auth}` } : {}), ...(ifMatch === null ? {} : { "If-Match": ifMatch }) },
 });
-const validBody = JSON.stringify({ boards: [{ id: "b1", name: "P" }], tasks: [] });
+const validBody = JSON.stringify({ boards: [{ id: "b1", name: "P" }], tasks: [], goals: [] });
 
 test("non-api paths are served from assets", async () => {
   const res = await worker.fetch(new Request("https://x/"), envWith());
@@ -35,7 +35,7 @@ test("GET /api/state returns stored state", async () => {
   const db = createFakeD1({ rev: 3, boards: [{ id: "b1", name: "P", position: 0 }], tasks: [] });
   const res = await worker.fetch(api("/api/state"), envWith(db));
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { rev: 3, boards: [{ id: "b1", name: "P" }], tasks: [] });
+  assert.deepEqual(await res.json(), { rev: 3, boards: [{ id: "b1", name: "P" }], tasks: [], goals: [] });
 });
 
 test("PUT /api/state saves and returns the new revision", async () => {

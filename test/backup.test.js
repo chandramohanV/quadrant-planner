@@ -22,7 +22,7 @@ function fakeBucket(keys = []) {
 }
 
 const NOW = Date.parse("2026-12-01T02:00:00Z"); // 03:00 in Amsterdam
-const state = { rev: 4, boards: [{ id: "b1", name: "Work" }], tasks: [{ id: "t1", boardId: "b1", title: "Plan" }] };
+const state = { rev: 4, boards: [{ id: "b1", name: "Work" }], tasks: [{ id: "t1", boardId: "b1", title: "Plan" }], goals: [{ id: "g1", boardId: "b1", title: "Learn", stages: [] }] };
 const store = { loadState: async () => state };
 
 test("writes today's backup in the app's import format", async () => {
@@ -30,7 +30,7 @@ test("writes today's backup in the app's import format", async () => {
   const result = await writeDailyBackup({ store, bucket, now: NOW, timeZone: "Europe/Amsterdam" });
   assert.equal(result.date, "2026-12-01");
   const saved = JSON.parse(bucket.objects.get("backups/2026-12-01.json"));
-  assert.deepEqual(saved, { exportedAt: "2026-12-01T02:00:00.000Z", boards: state.boards, tasks: state.tasks });
+  assert.deepEqual(saved, { exportedAt: "2026-12-01T02:00:00.000Z", boards: state.boards, tasks: state.tasks, goals: state.goals });
   assert.equal(bucket.lastOptions.httpMetadata.contentType, "application/json");
 });
 
