@@ -8,7 +8,7 @@ import { writeDailyBackup } from "./backups/backup.js";
 import { handleBackupApi } from "./backups/api.js";
 import { validateState } from "./state/validate.js";
 import { loadState, saveState } from "./state/store.js";
-import { purgeDeleted, KEEP_DELETED_MS } from "./deleted/store.js";
+import { listDeleted, purgeDeleted, KEEP_DELETED_MS } from "./deleted/store.js";
 import { handleDeletedApi } from "./deleted/api.js";
 import { handleMcp } from "./mcp/server.js";
 import { json, error, readJsonBody } from "./shared/http.js";
@@ -67,7 +67,7 @@ async function putState(request, db) {
 
 function mcpDeps(env) {
   return {
-    store: { load: () => loadState(env.DB), save: (state, rev) => saveState(env.DB, state, rev) },
+    store: { load: () => loadState(env.DB), save: (state, rev) => saveState(env.DB, state, rev), listDeleted: () => listDeleted(env.DB) },
     timeZone: timeZoneOf(env),
     now: () => new Date(),
     newId: createId,

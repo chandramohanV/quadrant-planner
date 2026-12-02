@@ -9,6 +9,7 @@ const MAX_SAVE_ATTEMPTS = 3;
 const ERR = { parse: -32700, invalidRequest: -32600, methodNotFound: -32601, invalidParams: -32602 };
 const PUBLIC_TOOLS = TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
 const WRITE_TOOLS = new Set(TOOLS.filter(t => t.write).map(t => t.name));
+const DELETED_TOOLS = new Set(TOOLS.filter(t => t.usesDeleted).map(t => t.name));
 
 const reply = body => Response.json(body, { headers: { "Cache-Control": "no-store" } });
 const rpcResult = (id, result) => reply({ jsonrpc: "2.0", id, result });
@@ -27,24 +28,29 @@ function initialize(params) {
   };
 }
 
-const toolContext = (state, deps) => ({
+const toolContext = (state, deps, deleted) => ({
   state: { boards: state.boards, tasks: state.tasks, goals: state.goals },
+  deleted,
   today: todayIn(deps.timeZone, deps.now()),
   newId: deps.newId,
   now: deps.now().getTime(),
   timeZone: deps.timeZone,
 });
 
+// Only the Recently deleted tools need its entries, so other calls skip that read.
+const loadDeleted = (name, deps) => (DELETED_TOOLS.has(name) ? deps.store.listDeleted() : []);
+
 async function readTool(name, args, deps) {
-  const outcome = runTool(name, args, toolContext(await deps.store.load(), deps));
+  const [loaded, deleted] = await Promise.all([deps.store.load(), loadDeleted(name, deps)]);
+  const outcome = runTool(name, args, toolContext(loaded, deps, deleted));
   return outcome.ok ? toolSuccess(outcome.result) : toolFailure(outcome.error);
 }
 
 // Re-applies the change on fresh data after a conflict, so edits made elsewhere in between are kept.
 async function writeTool(name, args, deps) {
   for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
-    const loaded = await deps.store.load();
-    const outcome = runTool(name, args, toolContext(loaded, deps));
+    const [loaded, deleted] = await Promise.all([deps.store.load(), loadDeleted(name, deps)]);
+    const outcome = runTool(name, args, toolContext(loaded, deps, deleted));
     if (!outcome.ok) return toolFailure(outcome.error);
     const valid = validateState(outcome.state);
     if (!valid.ok) return toolFailure(`That change would leave invalid data: ${valid.error}`);

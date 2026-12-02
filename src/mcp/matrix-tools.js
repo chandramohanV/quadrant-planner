@@ -212,7 +212,7 @@ export const MATRIX_TOOLS = [
   { name: "complete_task", handler: completeTask, write: true,
     description: "Mark a task done, or open again with done=false. For a repeating task this records a practice session (streak and count) and moves it to its next date.",
     inputSchema: schema({ id: { type: "string" }, done: { type: "boolean", description: "Default true" } }, ["id"]) },
-  { name: "delete_task", handler: deleteTask, write: true, description: "Delete a task permanently.",
+  { name: "delete_task", handler: deleteTask, write: true, description: "Delete a task. It can be restored with restore_deleted for 30 days.",
     inputSchema: schema({ id: { type: "string" } }, ["id"]) },
   { name: "add_matrix", handler: addMatrix, write: true, description: "Create a new matrix.",
     inputSchema: schema({ name: { type: "string" } }, ["name"]) },

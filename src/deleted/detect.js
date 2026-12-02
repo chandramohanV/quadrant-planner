@@ -1,4 +1,4 @@
-// Finds what a save removed (matrices, goals, stages, tasks) as Recently deleted entries, and summarises an entry.
+// Finds what a save removed (matrices, goals, stages, tasks) as Recently deleted entries, and summarises entries.
 
 const idsOf = list => new Set(list.map(item => item.id));
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -74,3 +74,8 @@ export function describeEntry({ kind, payload }) {
   if (kind === "stage") return `in “${payload.goalTitle}” · ${plural(payload.taskIds.length, "task")}`;
   return `in “${payload.boardName}”`;
 }
+
+// What lists show of an entry: everything but the stored payload.
+export const entryView = entry => ({
+  id: entry.id, kind: entry.kind, title: entry.title, deletedAt: entry.deletedAt, detail: describeEntry(entry),
+});

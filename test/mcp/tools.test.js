@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { TOOLS } from "../../src/mcp/tools.js";
 import { call } from "../helpers/tool-state.js";
 
-test("TOOLS lists the 11 tools with input schemas", () => {
+test("TOOLS lists the 13 tools with input schemas", () => {
   assert.deepEqual(TOOLS.map(t => t.name).sort(), ["add_goal", "add_matrix", "add_stage", "add_task", "complete_task", "delete_task",
-    "list_goals", "list_matrices", "list_tasks", "rename_matrix", "update_task"]);
+    "list_deleted", "list_goals", "list_matrices", "list_tasks", "rename_matrix", "restore_deleted", "update_task"]);
   for (const tool of TOOLS) assert.equal(tool.inputSchema.type, "object");
 });
 

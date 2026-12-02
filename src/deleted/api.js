@@ -2,17 +2,13 @@
 import { json, error } from "../shared/http.js";
 import { loadState, saveState } from "../state/store.js";
 import { validateState } from "../state/validate.js";
-import { describeEntry } from "./detect.js";
+import { entryView } from "./detect.js";
 import { restoreEntry } from "./restore.js";
 import { listDeleted } from "./store.js";
 
 const LIST_PATH = "/api/deleted";
 const RESTORE_PATTERN = /^\/api\/deleted\/([^/]+)\/restore$/;
 const MAX_RESTORE_ATTEMPTS = 2;
-
-export const entryView = entry => ({
-  id: entry.id, kind: entry.kind, title: entry.title, deletedAt: entry.deletedAt, detail: describeEntry(entry),
-});
 
 // Restores on fresh data, retrying once when another device saved in between.
 async function restore(db, id, now) {

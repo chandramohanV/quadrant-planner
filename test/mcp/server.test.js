@@ -81,9 +81,9 @@ test("unknown method returns -32601", async () => {
   assert.equal(body.error.code, -32601);
 });
 
-test("tools/list returns 11 tools without internal flags", async () => {
+test("tools/list returns 13 tools without internal flags", async () => {
   const { body } = await send(rpc("tools/list"));
-  assert.equal(body.result.tools.length, 11);
+  assert.equal(body.result.tools.length, 13);
   for (const tool of body.result.tools) assert.deepEqual(Object.keys(tool).sort(), ["description", "inputSchema", "name"]);
 });
 
@@ -144,4 +144,15 @@ test("unknown tool returns isError true", async () => {
 test("tools/call without a name is an invalid params error", async () => {
   const { body } = await send(rpc("tools/call", {}));
   assert.equal(body.error.code, -32602);
+});
+
+test("restore_deleted reads Recently deleted from the store and saves the restored task", async () => {
+  const task = { ...baseState().tasks[0], id: "t9", title: "Old invoice", remindBy: [], remindBefore: 60, remindAt: "",
+    goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0 };
+  const store = { ...memoryStore(), listDeleted: async () => [{ id: "d1", kind: "task", itemId: "t9", title: "Old invoice", deletedAt: 1,
+    payload: { task, position: 0, boardName: "Personal" } }] };
+  const { body } = await send(callTool("restore_deleted", { id: "d1" }), store);
+  assert.equal(body.result.isError, false);
+  assert.deepEqual(toolPayload(body), { restored: "Old invoice", kind: "task", note: "" });
+  assert.equal(store.current().tasks[0].id, "t9");
 });

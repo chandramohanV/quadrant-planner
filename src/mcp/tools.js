@@ -1,11 +1,13 @@
-// All MCP tools (matrix tools, then goal tools) and running one by name with checked arguments.
+// All MCP tools (matrix, goal and Recently deleted tools) and running one by name with checked arguments.
 import { ToolInputError, fail } from "./arguments.js";
 import { MATRIX_TOOLS } from "./matrix-tools.js";
 import { GOAL_TOOLS } from "./goal-tools.js";
+import { DELETED_TOOLS } from "./deleted-tools.js";
 
-const DEFINITIONS = [...MATRIX_TOOLS, ...GOAL_TOOLS];
+const DEFINITIONS = [...MATRIX_TOOLS, ...GOAL_TOOLS, ...DELETED_TOOLS];
 
-export const TOOLS = DEFINITIONS.map(({ name, description, inputSchema, write = false }) => ({ name, description, inputSchema, write }));
+export const TOOLS = DEFINITIONS.map(({ name, description, inputSchema, write = false, usesDeleted = false }) =>
+  ({ name, description, inputSchema, write, usesDeleted }));
 const DEFINITIONS_BY_NAME = new Map(DEFINITIONS.map(d => [d.name, d]));
 
 // Models sometimes send null for options they don't use, or misname a field; a misnamed field
