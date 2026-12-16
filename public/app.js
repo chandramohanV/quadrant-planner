@@ -557,6 +557,7 @@ function applyRoute(){
 function showRoute({persona, view}){
   if (persona !== S.persona){ S.persona = persona; S.active = null; S.openGoal = null; S.listBoard = "all"; }
   S.view = view;
+  renderPersonaSwitch();  // title and switch are right before the first load and on the sign-in screen
 }
 function navigate(persona, view){
   if (pathFor(persona, view) !== location.pathname) history.pushState(null, "", pathFor(persona, view));
@@ -568,9 +569,10 @@ function renderPersonaSwitch(){
   document.title = `Quadrant · ${PERSONA_LABELS[S.persona]}`;
   document.querySelectorAll(".persona-seg [data-persona]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.persona === S.persona)));
 }
+const otherPersonaId = id => QuadrantSync.PERSONA_IDS.find(p => p !== id);
 // A quiet pointer to the other persona: how much is waiting there, with a click to go.
 function renderOtherPersona(){
-  const other = QuadrantSync.PERSONA_IDS.find(id => id !== S.persona);
+  const other = otherPersonaId(S.persona);
   const ids = new Set(S.boards.filter(b => b.persona === other).map(b => b.id));
   const open = S.tasks.filter(t => ids.has(t.boardId) && !t.done);
   const due = open.filter(t => t.date && t.date <= today()).length;
@@ -912,6 +914,7 @@ function boardMenu(anchor, b){
   openMenu(anchor, [
     {label:"Rename", fn:async()=>{ const n=await askText("Rename matrix", b.name); if (n){ b.name=n; render(); } }},
     {label:"Duplicate (open tasks)", fn:()=>{ const nb={id:uid(),name:b.name+" copy",persona:b.persona}; S.boards.push(nb); S.tasks.filter(t=>t.boardId===b.id&&!t.done).forEach(t=>S.tasks.push({...t,id:uid(),boardId:nb.id,goalId:"",stageId:""})); S.active=nb.id; render(); }},
+    {label:`Move to ${PERSONA_LABELS[otherPersonaId(b.persona)]}`, fn:()=>moveBoardToPersona(b, otherPersonaId(b.persona))},
     {label:"Clear completed", fn:()=>{ S.tasks=S.tasks.filter(t=>!(t.boardId===b.id&&t.done)); render(); toast("Cleared"); }},
     {label:"Delete matrix", color:"var(--q1)", fn:async()=>{
       if (S.boards.length===1) return toast("Keep at least one matrix");
@@ -922,6 +925,56 @@ function boardMenu(anchor, b){
       S.personas.forEach(p=>{ if (p.defaultBoardId===b.id) p.defaultBoardId=""; });  // the server refuses a default that no longer exists
       render(); }},
   ]);
+}
+
+/* ---------- Persona settings ---------- */
+const WEEKDAYS = [["Mon",1],["Tue",2],["Wed",3],["Thu",4],["Fri",5],["Sat",6],["Sun",0]];  // shown Monday first, stored 0 = Sunday
+function reminderWindowError(from, to, days){
+  if (!from || !to) return "Set both a start and an end time.";
+  if (from >= to) return "The start time must be before the end time.";
+  if (!days.length) return "Pick at least one day.";
+  return "";
+}
+function openPersonaSettings(){
+  const id = S.persona, settings = personaSettings(id);
+  const days = new Set(settings.remindDays);
+  $("#sheet").innerHTML = `<h2>${PERSONA_LABELS[id]} settings</h2>
+    <div class="field"><label><input id="psLimit" type="checkbox" style="width:auto;margin-right:8px"${settings.remindFrom ? " checked" : ""}>Only remind me during set hours</label></div>
+    <div class="field"><label for="psFrom">From</label><input id="psFrom" type="time" value="${settings.remindFrom}"></div>
+    <div class="field"><label for="psTo">To</label><input id="psTo" type="time" value="${settings.remindTo}"></div>
+    <div class="field"><label>On these days</label><div class="chips" id="psDays">${WEEKDAYS.map(([label, n]) => `<button type="button" class="chip" data-day="${n}" aria-pressed="${days.has(n)}">${label}</button>`).join("")}</div></div>
+    <div class="field"><label for="psBoard">Open this matrix first</label><select id="psBoard"><option value="">Last used</option>${personaBoards().map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("")}</select></div>
+    <p class="tokenhint" id="psError" role="alert" style="color:var(--q1)"></p>
+    <div class="btns"><button class="btn" id="psCancel">Cancel</button><button class="btn primary" id="psSave">Save</button></div>`;
+  $("#psBoard").value = settings.defaultBoardId;
+  const syncWindowControls = () => document.querySelectorAll("#psFrom, #psTo, #psDays button").forEach(el => { el.disabled = !$("#psLimit").checked; });
+  syncWindowControls();
+  $("#psLimit").onchange = syncWindowControls;
+  $("#psDays").onclick = e => {
+    const chip = e.target.closest("[data-day]"); if (!chip) return;
+    const n = +chip.dataset.day;
+    days.has(n) ? days.delete(n) : days.add(n);
+    chip.setAttribute("aria-pressed", String(days.has(n)));
+  };
+  $("#psCancel").onclick = closeSheet;
+  $("#psSave").onclick = () => {
+    const limited = $("#psLimit").checked;
+    const from = limited ? $("#psFrom").value : "", to = limited ? $("#psTo").value : "";
+    const chosen = WEEKDAYS.map(([, n]) => n).filter(n => days.has(n));
+    const error = limited ? reminderWindowError(from, to, chosen) : "";
+    $("#psError").textContent = error;
+    if (error) return;
+    const remindDays = limited ? chosen : QuadrantSync.defaultPersonas()[0].remindDays;
+    Object.assign(settings, {remindFrom: from, remindTo: to, remindDays, defaultBoardId: $("#psBoard").value});
+    closeSheet(); render(); toast(`${PERSONA_LABELS[id]} settings saved`);
+  };
+  openSheet();
+}
+function moveBoardToPersona(b, target){
+  S.personas.forEach(p => { if (p.id === b.persona && p.defaultBoardId === b.id) p.defaultBoardId = ""; });
+  b.persona = target;
+  S.active = null;  // the view moves to another matrix of this persona
+  render(); toast(`Moved to ${PERSONA_LABELS[target]}`);
 }
 
 /* ---------- Events ---------- */
@@ -935,6 +988,7 @@ $("#fab").onclick = () => {
 };
 initGoalEvents();
 $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
+  {label:`⚙ ${PERSONA_LABELS[S.persona]} settings`, fn:openPersonaSettings},
   {label:"🔔 Reminders & notifications", fn:openNotifications},
   {label:"👤 Account", fn:()=>openAccount()},
   {label:"🗄 Backups", fn:openBackups},
