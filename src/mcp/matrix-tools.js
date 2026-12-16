@@ -5,6 +5,8 @@ import { DEFAULT_MINUTES } from "../matrix/calendar.js";
 import { recordSession } from "../goals/repeat.js";
 import { fail, requireText, resolveMatrix, resolveGoal, schema, matrixRef, statusField } from "./arguments.js";
 import { taskView } from "./views.js";
+import { setDone } from "../matrix/status.js";
+import { applyProgressArgs, stopTracking, progressField, blockedReasonField, progressFilter, progressFilterFor } from "./progress.js";
 import {
   GOAL_QUADRANT, TASK_GOAL_SCHEMA, newTaskGoal, newTaskGoalFields, requireGoalMatrix, requireRepeatDate, applyPlacementArgs,
   applyRepeatArg, requireRepeatHasDate,
@@ -93,10 +95,11 @@ function listTasks(args, { state, today, timeZone }) {
   const goal = args.goal === undefined ? null : resolveGoal(state.goals, args.goal);
   const quadrant = args.quadrant === undefined ? null : checkQuadrant(args.quadrant);
   const status = STATUS_FILTERS[args.status ?? "open"] ?? fail('status must be "open", "done" or "all"');
+  const progress = args.progress === undefined ? () => true : progressFilterFor(args.progress);
   const due = DUE_FILTERS[args.due ?? "any"] ?? fail('due must be "overdue", "today", "week" or "any"');
   const search = typeof args.search === "string" ? args.search.toLowerCase() : "";
   const tasks = state.tasks.filter(t => (!board || t.boardId === board.id) && (!goal || t.goalId === goal.id)
-    && (!quadrant || t.q === quadrant) && status(t) && due(t, today)
+    && (!quadrant || t.q === quadrant) && status(t) && progress(t) && due(t, today)
     && (!search || `${t.title}\n${t.notes}`.toLowerCase().includes(search)));
   return { result: { today, count: tasks.length, tasks: tasks.map(t => taskView(t, state, timeZone)) } };
 }
@@ -125,8 +128,9 @@ function addTask(args, { state, newId, now, today, timeZone }) {
     ...applyReminderArgs(reminderDefaults(q), args),
     ...newTaskGoalFields(args, goal, stage),
   }, today);
-  const next = { ...state, tasks: [...state.tasks, task] };
-  return { state: next, result: taskView(task, next, timeZone) };
+  const tracked = applyProgressArgs(task, args);
+  const next = { ...state, tasks: [...state.tasks, tracked] };
+  return { state: next, result: taskView(tracked, next, timeZone) };
 }
 
 function updateTask(args, { state, today, timeZone }) {
@@ -139,6 +143,8 @@ function updateTask(args, { state, today, timeZone }) {
   if (args.duration_minutes !== undefined) updated.dur = checkMinutes(args.duration_minutes);
   if (args.notes !== undefined) updated.notes = String(args.notes);
   updated = applyRepeatArg(updated, args, today);
+  if (updated.repeat) updated = stopTracking(updated);
+  updated = applyProgressArgs(updated, args);
   updated = { ...updated, ...applyReminderArgs(updated, args) };
   checkDeadline(updated.date, updated.time);
   requireRepeatHasDate(updated);
@@ -150,7 +156,7 @@ function updateTask(args, { state, today, timeZone }) {
 function completeTask(args, { state, today, timeZone }) {
   const current = findTask(state.tasks, args.id);
   const isDone = args.done ?? true;
-  const updated = current.repeat && isDone ? recordSession(current, today) : { ...current, done: isDone };
+  const updated = current.repeat && isDone ? recordSession(current, today) : setDone(current, isDone);
   const next = replaceTask(state, updated);
   return { state: next, result: taskView(updated, next, timeZone) };
 }
@@ -189,7 +195,7 @@ export const MATRIX_TOOLS = [
     inputSchema: schema({}) },
   { name: "list_tasks", handler: listTasks, description: "List tasks with filters. Returns today's date for working out deadlines.",
     inputSchema: schema({
-      matrix: matrixRef, quadrant: quadrantField, status: statusField,
+      matrix: matrixRef, quadrant: quadrantField, status: statusField, progress: progressFilter,
       due: { type: "string", enum: ["overdue", "today", "week", "any"], description: "week = today and the next 6 days" },
       search: { type: "string", description: "Case-insensitive text in title or notes" },
       goal: { type: "string", description: "Only tasks of this goal (title or id)" },
@@ -201,6 +207,7 @@ export const MATRIX_TOOLS = [
       quadrant: { ...quadrantField, description: "Default 1, or 2 for a goal's task. " + quadrantField.description }, due_date: dueDate, due_time: dueTime,
       duration_minutes: { type: "integer", minimum: 1, maximum: MAX_MINUTES, description: "Default 30" }, notes: { type: "string" },
       remind_by: remindBy, remind_before: remindBefore, remind_at: remindAt, ...TASK_GOAL_SCHEMA,
+      progress: progressField, blocked_reason: blockedReasonField,
     }, ["title"]) },
   { name: "update_task", handler: updateTask, write: true,
     description: "Change a task's fields. Pass \"\" for due_date or due_time to clear it. Moving to another quadrant also moves reminders still on the old quadrant's defaults.",
@@ -208,6 +215,7 @@ export const MATRIX_TOOLS = [
       id: { type: "string" }, title: { type: "string" }, matrix: matrixRef, quadrant: quadrantField, due_date: dueDate,
       due_time: dueTime, duration_minutes: { type: "integer", minimum: 1, maximum: MAX_MINUTES }, notes: { type: "string" },
       remind_by: remindBy, remind_before: remindBefore, remind_at: remindAt, ...TASK_GOAL_SCHEMA,
+      progress: progressField, blocked_reason: blockedReasonField,
     }, ["id"]) },
   { name: "complete_task", handler: completeTask, write: true,
     description: "Mark a task done, or open again with done=false. For a repeating task this records a practice session (streak and count) and moves it to its next date.",

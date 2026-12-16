@@ -1,6 +1,7 @@
 // How tasks and goals are shown to the AI: snake_case fields with names instead of ids.
 import { QUADRANT_NAMES, DEFAULT_REMIND_BEFORE } from "../matrix/quadrants.js";
 import { googleCalendarLink } from "../matrix/calendar.js";
+import { progressOf } from "./progress.js";
 
 const matrixName = (state, boardId) => state.boards.find(b => b.id === boardId)?.name ?? "";
 
@@ -10,6 +11,7 @@ export function taskView(task, state, timeZone) {
   return {
     id: task.id, title: task.title, matrix, quadrant: task.q, quadrant_name: QUADRANT_NAMES[task.q],
     due_date: task.date, due_time: task.time, duration_minutes: task.dur, notes: task.notes, done: task.done,
+    progress: progressOf(task), blocked_reason: task.blockedReason ?? "",
     remind_by: task.remindBy ?? [], remind_before: task.remindBefore ?? DEFAULT_REMIND_BEFORE, remind_at: task.remindAt ?? "",
     calendar_link: googleCalendarLink(task, matrix, timeZone),
     goal: goal?.title ?? "", stage: goal?.stages.find(s => s.id === task.stageId)?.title ?? "", repeat: task.repeat ?? "",

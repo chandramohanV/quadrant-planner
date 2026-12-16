@@ -118,8 +118,8 @@ New keys make every device turn notifications on again.
 ## Use it from Claude Code or Gemini CLI (MCP)
 The Worker also serves an MCP server at `/mcp`, opened with an access token from **⋯ → 👤 Account** (until you set up
 your account, the shared password works too). It gives an AI assistant these tools:
-`list_matrices`, `list_tasks` (filter by matrix, quadrant, open or done, overdue/today/week, text), `add_task` (with an
-optional deadline `due_date` + `due_time`), `update_task`, `complete_task`, `delete_task`, `add_matrix`,
+`list_matrices`, `list_tasks` (filter by matrix, quadrant, open or done, progress, overdue/today/week, text), `add_task` (with an
+optional deadline `due_date` + `due_time`), `update_task` (both take `progress`: not_tracked, todo, in_progress, blocked or done, plus a `blocked_reason`), `complete_task`, `delete_task`, `add_matrix`,
 `rename_matrix`, and `list_deleted` and `restore_deleted` for Recently deleted. Changes show up in an open app when you switch back to it, or within 30 seconds. If you edit the
 app in the same moment, your app edit is refused and the app asks you to redo it. Nothing is silently overwritten.
 "Today" uses the `TIME_ZONE` variable in `wrangler.jsonc`.

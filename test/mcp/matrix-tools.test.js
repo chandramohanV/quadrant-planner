@@ -22,7 +22,7 @@ test("list_tasks output uses friendly names", () => {
   const { calendar_link: link, ...rest } = t3;
   assert.match(link, /^https:\/\/calendar\.google\.com\//);
   assert.deepEqual(rest, { id: "t3", title: "Call bank", matrix: "Work", quadrant: 1, quadrant_name: "Do first",
-    due_date: TODAY, due_time: "09:00", duration_minutes: 30, notes: "", done: false, remind_by: [], remind_before: 60, remind_at: "", goal: "", stage: "", repeat: "" });
+    due_date: TODAY, due_time: "09:00", duration_minutes: 30, notes: "", done: false, remind_by: [], remind_before: 60, remind_at: "", goal: "", stage: "", repeat: "", progress: "not_tracked", blocked_reason: "" });
 });
 
 test("list_tasks filters by matrix name, quadrant and status", () => {
@@ -216,4 +216,56 @@ test("task view includes calendar_link for timed and all-day tasks", () => {
   assert.equal(allDay.searchParams.get("dates"), "20261203/20261204");
   assert.equal(allDay.searchParams.get("ctz"), null);
   assert.equal(call("list_tasks", { search: "roadmap" }).result.tasks[0].calendar_link, "");
+});
+
+/* ---------- progress ---------- */
+
+const withTasks = (...tasks) => ({ ...sampleState(), tasks });
+const stored = (result, id = "t1") => result.state.tasks.find(t => t.id === id);
+
+test("add_task with progress stores the matching status", () => {
+  const added = call("add_task", { title: "Ship", progress: "in_progress" });
+  assert.equal(stored(added, added.result.id).status, "doing");
+  assert.equal(added.result.progress, "in_progress");
+  assert.equal(call("add_task", { title: "Ship", progress: "sideways" }).ok, false);
+});
+
+test("update_task sets progress and blocked_reason", () => {
+  const { result } = call("update_task", { id: "t1", progress: "blocked", blocked_reason: "API key" });
+  assert.equal(result.progress, "blocked");
+  assert.equal(result.blocked_reason, "API key");
+});
+
+test("update_task with only blocked_reason edits a blocked task's reason", () => {
+  const state = withTasks(task({ status: "blocked", blockedReason: "old" }));
+  const updated = call("update_task", { id: "t1", blocked_reason: "x" }, state);
+  assert.equal(updated.result.progress, "blocked");
+  assert.equal(updated.result.blocked_reason, "x");
+  assert.equal(call("update_task", { id: "t1", blocked_reason: "x" }).ok, false);
+});
+
+test("update_task refuses progress on a repeating task", () => {
+  const state = withTasks(task({ repeat: "daily", date: TODAY }));
+  assert.equal(call("update_task", { id: "t1", progress: "todo" }, state).ok, false);
+});
+
+test("update_task making a tracked task repeat clears its progress", () => {
+  const state = withTasks(task({ status: "doing" }));
+  const { ok, result } = call("update_task", { id: "t1", repeat: "daily" }, state);
+  assert.equal(ok, true);
+  assert.equal(result.progress, "not_tracked");
+});
+
+test("complete_task moves a tracked task between done and to do", () => {
+  const state = withTasks(task({ status: "doing" }));
+  const completed = call("complete_task", { id: "t1" }, state);
+  assert.equal(completed.result.progress, "done");
+  assert.equal(call("complete_task", { id: "t1", done: false }, completed.state).result.progress, "todo");
+});
+
+test("list_tasks filters by progress", () => {
+  const state = withTasks(task({ id: "a" }), task({ id: "b", status: "blocked", blockedReason: "x" }), task({ id: "c", status: "todo" }));
+  assert.deepEqual(ids(call("list_tasks", { progress: "blocked" }, state)), ["b"]);
+  assert.deepEqual(ids(call("list_tasks", { progress: "tracked" }, state)).sort(), ["b", "c"]);
+  assert.equal(call("list_tasks", { progress: "done" }, state).ok, false);
 });
