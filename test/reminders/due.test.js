@@ -127,3 +127,13 @@ test("a Work reminder due outside the window waits for the next opening", () => 
 test("a Personal reminder has no window", () => {
   assert.equal(due(windowedState("personal", lateTask), at("2026-11-25T21:05:00Z")).length, 1);
 });
+
+test("a reminder already sent is not repeated when the window opens", () => {
+  const sent = new Set(["t1|phone|2026-11-25T22:00/0"]);
+  assert.deepEqual(due(windowedState("work", lateTask), at("2026-11-26T07:31:00Z"), sent), []);
+});
+
+test("a weekend-delayed reminder is still sent after its original catch-up period", () => {
+  const friday = task({ date: "2026-11-27", time: "22:00", remindBefore: 0 });
+  assert.equal(due(windowedState("work", friday), at("2026-11-30T07:31:00Z")).length, 1);
+});

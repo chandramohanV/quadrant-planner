@@ -17,5 +17,6 @@ export function nextOpenMoment(persona, atMs, timeZone) {
     if (atMs < opensAt) return opensAt;
     if (atMs < closesAt) return atMs;
   }
+  // Unreachable with valid days; failing open sends the reminder rather than losing it.
   return atMs;
 }
