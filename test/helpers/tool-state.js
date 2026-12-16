@@ -1,12 +1,13 @@
 // A sample planner state and a runTool caller with a fixed clock and ids, shared by the MCP tool tests.
 import { runTool } from "../../src/mcp/tools.js";
+import { defaultPersonas } from "../../src/personas/validate.js";
 
 export const TODAY = "2026-11-27";
 export const task = (over = {}) => ({ id: "t1", boardId: "b1", q: 2, title: "Plan roadmap", notes: "", date: "", time: "",
   dur: 30, done: false, created: 1, remindBy: [], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0,
   doneCount: 0, status: "", blockedReason: "", ...over });
 export const sampleState = () => ({
-  boards: [{ id: "b1", name: "Personal" }, { id: "b2", name: "Work" }],
+  boards: [{ id: "b1", name: "Personal", persona: "personal" }, { id: "b2", name: "Work", persona: "personal" }],
   tasks: [
     task(),
     task({ id: "t2", boardId: "b2", q: 1, title: "Pay invoice", date: "2026-11-25", notes: "vendor ACME" }),
@@ -15,6 +16,7 @@ export const sampleState = () => ({
     task({ id: "t5", boardId: "b1", q: 3, title: "Book trip", date: "2026-12-03" }),
   ],
   goals: [],
+  personas: defaultPersonas(),
 });
 let counter = 0;
 export const call = (name, args = {}, state = sampleState()) =>

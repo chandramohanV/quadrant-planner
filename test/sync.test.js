@@ -12,7 +12,7 @@ const loadSync = () => vm.runInNewContext(`${source}\nQuadrantSync`, {
 // Values created inside the vm context have that context's prototypes; compare them as plain JSON.
 const plain = value => JSON.parse(JSON.stringify(value));
 const flush = () => new Promise(resolve => setImmediate(resolve));
-const board = { id: "b1", name: "Personal" };
+const board = { id: "b1", name: "Personal", persona: "personal" };
 const fullTask = { id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: false,
   created: 5 };
 const data = (title = "Plan") => ({ boards: [board], tasks: [{ ...fullTask, title }] });
@@ -370,4 +370,32 @@ test("normalizeData fills progress and keeps only what the rules allow", () => {
     ["old", "", false, ""], ["blocked", "blocked", false, "Waiting"], ["mismatch", "doing", false, ""],
     ["bogus", "", false, ""], ["repeats", "", false, ""], ["reason", "todo", false, ""],
   ]);
+});
+
+test("normalizeData gives every board a persona and the state both personas", async () => {
+  const { QuadrantSync } = setup();
+  const server = await import("../src/personas/validate.js");
+  const result = QuadrantSync.normalizeData({ boards: [{ id: "b1", name: "Old" }, { ...board, id: "b2", persona: "work" }, { ...board, id: "b3", persona: "home" }], tasks: [] });
+  assert.deepEqual(plain(result.boards.map(b => b.persona)), ["personal", "work", "personal"]);
+  assert.deepEqual(plain(result.personas), server.defaultPersonas());
+});
+
+test("normalizeData keeps valid personas and repairs the rest", () => {
+  const { QuadrantSync } = setup();
+  const work = { id: "work", remindFrom: "08:30", remindTo: "18:30", remindDays: [1, 2, 3, 4, 5], defaultBoardId: "b2" };
+  const kept = QuadrantSync.normalizeData({ boards: [board, { ...board, id: "b2", persona: "work" }], tasks: [],
+    personas: [{ id: "personal", extra: 1 }, work, { id: "home" }] });
+  assert.deepEqual(plain(kept.personas), plain([work, QuadrantSync.defaultPersonas()[1]]));
+  const broken = [{ ...work, remindFrom: "19:00" }, { ...work, remindDays: [1, 1] }, { ...work, remindDays: [] }, { ...work, defaultBoardId: "b1" }, { ...work, remindTo: "" }];
+  for (const persona of broken) {
+    const result = QuadrantSync.normalizeData({ boards: [board, { ...board, id: "b2", persona: "work" }], tasks: [], personas: [persona] });
+    assert.deepEqual(plain(result.personas[0]), plain(QuadrantSync.defaultPersonas()[0]), JSON.stringify(persona));
+  }
+});
+
+test("the browser persona defaults and ids agree with the server's", async () => {
+  const { QuadrantSync } = setup();
+  const server = await import("../src/personas/validate.js");
+  assert.deepEqual(plain(QuadrantSync.PERSONA_IDS), server.PERSONA_IDS);
+  assert.deepEqual(plain(QuadrantSync.defaultPersonas()), server.defaultPersonas());
 });

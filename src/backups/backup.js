@@ -41,9 +41,9 @@ async function pruneBefore(bucket, oldestKept) {
 
 // One file per day (named by the owner's local date); a second run the same day replaces it.
 export async function writeDailyBackup({ store, bucket, now, timeZone }) {
-  const { boards, tasks, goals } = await store.loadState();
+  const { boards, tasks, goals, personas } = await store.loadState();
   const date = todayIn(timeZone, new Date(now));
-  const body = JSON.stringify({ exportedAt: new Date(now).toISOString(), boards, tasks, goals }, null, 2);
+  const body = JSON.stringify({ exportedAt: new Date(now).toISOString(), boards, tasks, goals, personas }, null, 2);
   await bucket.put(keyFor(date), body, { httpMetadata: { contentType: "application/json" } });
   const deleted = await pruneBefore(bucket, addDays(date, 1 - KEEP_DAYS));
   return { date, deleted };

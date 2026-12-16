@@ -84,6 +84,14 @@ const QuadrantSync = (() => {
     return { ...task, done, status: done ? "done" : "todo", blockedReason: "" };
   }
 
+  // Work and Personal, mirrored from src/personas/validate.js (test/sync.test.js checks they agree).
+  const PERSONA_IDS = ["work", "personal"];
+  const DEFAULT_PERSONA = "personal";
+  const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+  const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+  const defaultPersonas = () => PERSONA_IDS.map(id => ({ id, remindFrom: "", remindTo: "", remindDays: [...ALL_DAYS], defaultBoardId: "" }));
+
   class Unauthorized extends Error {}
 
   // Must match the server's id rule: ids are written into HTML attributes.
@@ -106,6 +114,31 @@ const QuadrantSync = (() => {
   const dateText = value => (typeof value === "string" && DATE_PATTERN.test(value) ? value : "");
   const count = value => Math.max(0, wholeNumber(value, 0));
 
+  const isWeekday = value => Number.isInteger(value) && value >= 0 && value <= 6;
+
+  function hasValidWindow({ remindFrom, remindTo, remindDays }) {
+    if (remindFrom === "" && remindTo === "") return true;
+    return TIME_PATTERN.test(remindFrom) && TIME_PATTERN.test(remindTo) && remindFrom < remindTo && remindDays.length > 0;
+  }
+
+  function isValidPersona(p, boards) {
+    const days = p.remindDays;
+    const hasValidDays = Array.isArray(days) && days.every(isWeekday) && new Set(days).size === days.length;
+    const isDefaultBoardOwn = p.defaultBoardId === "" || boards.some(b => b.id === p.defaultBoardId && b.persona === p.id);
+    return typeof p.remindFrom === "string" && typeof p.remindTo === "string" && hasValidDays && hasValidWindow(p)
+      && typeof p.defaultBoardId === "string" && isDefaultBoardOwn;
+  }
+
+  // Both personas, in order; one that is missing or breaks the rules falls back to its defaults.
+  function normalizePersonas(input, boards) {
+    const given = Array.isArray(input) ? input.filter(isObject) : [];
+    return defaultPersonas().map(defaults => {
+      const p = given.find(candidate => candidate.id === defaults.id);
+      if (!p || !isValidPersona(p, boards)) return defaults;
+      return { id: defaults.id, remindFrom: p.remindFrom, remindTo: p.remindTo, remindDays: [...p.remindDays], defaultBoardId: p.defaultBoardId };
+    });
+  }
+
   function normalizeGoals(input, boardIds) {
     const seenStages = new Set();
     return uniqueById(Array.isArray(input) ? input : []).filter(g => boardIds.has(g.boardId)).map(g => ({
@@ -126,7 +159,7 @@ const QuadrantSync = (() => {
   // Shapes backups and older saved data into exactly what the API accepts, or null if it isn't Quadrant data.
   function normalizeData(input) {
     if (!isObject(input) || !Array.isArray(input.boards) || !Array.isArray(input.tasks)) return null;
-    const boards = uniqueById(input.boards).map(b => ({ id: b.id, name: text(b.name) || "Untitled" }));
+    const boards = uniqueById(input.boards).map(b => ({ id: b.id, name: text(b.name) || "Untitled", persona: PERSONA_IDS.includes(b.persona) ? b.persona : DEFAULT_PERSONA }));
     const boardIds = new Set(boards.map(b => b.id));
     const goals = normalizeGoals(input.goals, boardIds);
     const goalsById = new Map(goals.map(g => [g.id, g]));
@@ -141,7 +174,7 @@ const QuadrantSync = (() => {
         repeat, streak: count(t.streak), doneCount: count(t.doneCount), ...progressOf(t, t.done === true, repeat),
       };
     });
-    return { boards, tasks, goals };
+    return { boards, tasks, goals, personas: normalizePersonas(input.personas, boards) };
   }
 
   // Keeps a task's progress only when the rules allow it; anything else falls back to not tracked.
@@ -271,5 +304,5 @@ const QuadrantSync = (() => {
     };
   }
 
-  return { createSync, normalizeData, reminderDefaults, followQuadrant, recordSession, REPEATS, STATUSES, STATUS_LABELS, setStatus, setDone, Unauthorized };
+  return { createSync, normalizeData, reminderDefaults, followQuadrant, recordSession, PERSONA_IDS, defaultPersonas, REPEATS, STATUSES, STATUS_LABELS, setStatus, setDone, Unauthorized };
 })();

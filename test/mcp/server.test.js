@@ -1,12 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handleMcp } from "../../src/mcp/server.js";
+import { defaultPersonas } from "../../src/personas/validate.js";
 
 const baseState = () => ({
   rev: 4,
-  boards: [{ id: "b1", name: "Personal" }],
+  boards: [{ id: "b1", name: "Personal", persona: "personal" }],
   tasks: [{ id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: false, created: 1, status: "" }],
   goals: [],
+  personas: defaultPersonas(),
 });
 
 // In-memory store with the same contract as D1's loadState/saveState; `beforeSave` can simulate another writer.

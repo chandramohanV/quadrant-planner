@@ -2,12 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { listDeleted, purgeDeleted, KEEP_DELETED_MS } from "../../src/deleted/store.js";
 import { saveState } from "../../src/state/store.js";
+import { defaultPersonas } from "../../src/personas/validate.js";
 import { createFakeD1 } from "../helpers/fake-d1.js";
 import { NOW } from "./fixtures.js";
 
 const boardRow = { id: "b1", name: "Personal", position: 0 };
 const taskRow = { id: "t1", board_id: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: 0, created: 1, position: 0 };
-const state = tasks => ({ boards: [{ id: "b1", name: "Personal" }], goals: [], tasks });
+const state = tasks => ({ boards: [{ id: "b1", name: "Personal", persona: "personal" }], goals: [], tasks, personas: defaultPersonas() });
 const savedTask = { id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: false, created: 1,
   remindBy: [], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0, status: "", blockedReason: "" };
 const deletedRow = (over = {}) => ({ id: "d1", kind: "task", item_id: "t1", title: "Plan", deleted_at: NOW,

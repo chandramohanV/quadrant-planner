@@ -1,5 +1,6 @@
 // A small planner state with two matrices, a goal with stages and linked tasks, shared by the Recently deleted tests.
 import { task } from "../helpers/tool-state.js";
+import { defaultPersonas } from "../../src/personas/validate.js";
 
 export const NOW = 1764600000000;
 
@@ -7,7 +8,8 @@ export const learnGoal = () => ({ id: "g1", boardId: "b1", title: "Learn Spanish
   stages: [{ id: "s1", title: "Basics" }, { id: "s2", title: "Conversation" }] });
 
 export const planner = () => ({
-  boards: [{ id: "b1", name: "Personal" }, { id: "b2", name: "Work" }],
+  boards: [{ id: "b1", name: "Personal", persona: "personal" }, { id: "b2", name: "Work", persona: "work" }],
+  personas: defaultPersonas(),
   goals: [learnGoal()],
   tasks: [
     task({ id: "t1", boardId: "b1", title: "Plan trip" }),

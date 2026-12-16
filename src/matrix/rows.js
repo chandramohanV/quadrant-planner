@@ -1,8 +1,9 @@
 // The D1 columns of matrices (the boards table) and the task columns the matrix owns.
 import { column, flagColumn, positionColumn } from "../shared/columns.js";
+import { DEFAULT_PERSONA } from "../personas/validate.js";
 import { DEFAULT_REMIND_BEFORE } from "./quadrants.js";
 
-export const BOARD_COLUMNS = [column("id", "id"), column("name", "name"), positionColumn];
+export const BOARD_COLUMNS = [column("id", "id"), column("name", "name"), column("persona", "persona", DEFAULT_PERSONA), positionColumn];
 
 const remindByColumn = {
   name: "remind_by",

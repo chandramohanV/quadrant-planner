@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { defaultPersonas } from "../../src/personas/validate.js";
 import { validateState } from "../../src/state/validate.js";
 import { loadState, saveState } from "../../src/state/store.js";
 import { reminderDefaults, followQuadrant } from "../../src/matrix/quadrants.js";
@@ -7,7 +8,8 @@ import { createFakeD1 } from "../helpers/fake-d1.js";
 
 const validTask = (over = {}) => ({ id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "2026-11-27",
   time: "09:00", dur: 30, done: false, created: 1764000000000, status: "", ...over });
-const validState = (over = {}) => ({ boards: [{ id: "b1", name: "Personal" }], tasks: [validTask()], goals: [], ...over });
+const validBoard = (over = {}) => ({ id: "b1", name: "Personal", persona: "personal", ...over });
+const validState = (over = {}) => ({ boards: [validBoard()], tasks: [validTask()], goals: [], personas: defaultPersonas(), ...over });
 
 const TASK_DEFAULTS = { remindBy: [], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0, blockedReason: "" };
 const withReminderDefaults = state => ({ ...state, goals: state.goals ?? [], tasks: state.tasks.map(t => ({ ...TASK_DEFAULTS, ...t })) });
@@ -17,7 +19,7 @@ test("validateState accepts a valid state", () => {
 });
 
 test("validateState accepts empty lists", () => {
-  assert.equal(validateState({ boards: [], tasks: [], goals: [] }).ok, true);
+  assert.equal(validateState({ boards: [], tasks: [], goals: [], personas: defaultPersonas() }).ok, true);
 });
 
 test("validateState drops unknown fields", () => {
@@ -61,18 +63,18 @@ test("validateState rejects ids with characters that are unsafe in HTML", () => 
 
 test("saveState replaces all rows in one batch and bumps the revision", async () => {
   const db = createFakeD1({ rev: 4 });
-  const result = await saveState(db, withReminderDefaults(validState({ boards: [{ id: "b1", name: "P" }, { id: "b2", name: "W" }] })), 4);
+  const result = await saveState(db, withReminderDefaults(validState({ boards: [validBoard({ name: "P" }), validBoard({ id: "b2", name: "W" })] })), 4);
   assert.deepEqual(result, { ok: true, rev: 5 });
   assert.equal(db.batches.length, 1);
   const [bump, ...rest] = db.batches[0];
   assert.match(bump.sql, /^UPDATE meta SET rev/);
   assert.deepEqual(bump.args, [5, 4]);
   // Children are deleted before their parents.
-  assert.deepEqual(rest.slice(0, 4).map(s => s.sql), ["DELETE FROM tasks", "DELETE FROM stages", "DELETE FROM goals", "DELETE FROM boards"]);
-  const inserts = rest.slice(4);
-  assert.equal(inserts.length, 3);
-  assert.deepEqual(inserts[1].args, ["b2", "W", 1]);
-  assert.deepEqual(inserts[2].args, ["t1", "b1", 2, "Plan", "", "2026-11-27", "09:00", 30, 0, 1764000000000, 0, "", 60, "", "", "", "", 0, 0, "", ""]);
+  assert.deepEqual(rest.slice(0, 5).map(s => s.sql), ["DELETE FROM tasks", "DELETE FROM stages", "DELETE FROM goals", "DELETE FROM boards", "DELETE FROM personas"]);
+  const inserts = rest.slice(5);
+  assert.equal(inserts.length, 5);
+  assert.deepEqual(inserts[1].args, ["b2", "W", "personal", 1]);
+  assert.deepEqual(inserts[4].args, ["t1", "b1", 2, "Plan", "", "2026-11-27", "09:00", 30, 0, 1764000000000, 0, "", 60, "", "", "", "", 0, 0, "", ""]);
 });
 
 test("saveState refuses a stale revision and writes nothing", async () => {
@@ -253,4 +255,52 @@ test("saveState and loadState keep status and blocked reason", async () => {
   const loaded = await loadState(createFakeD1({ boards: [{ id: "b1", name: "P", position: 0 }],
     tasks: [{ id: "t1", board_id: "b1", q: 2, title: "A", notes: "", date: "", time: "", dur: 30, done: 0, created: 1, position: 0 }] }));
   assert.deepEqual([loaded.tasks[0].status, loaded.tasks[0].blockedReason], ["", ""]);
+});
+
+test("validateState refuses a save without personas or with boards that have no persona", () => {
+  const { personas, ...old } = validState();
+  assert.match(validateState(old).error, /out of date/);
+  const { persona, ...oldBoard } = validBoard();
+  assert.match(validateState(validState({ boards: [oldBoard] })).error, /out of date/);
+});
+
+test("validateState refuses an unknown board persona and keeps valid personas", () => {
+  assert.equal(validateState(validState({ boards: [validBoard({ persona: "home" })] })).ok, false);
+  const personas = defaultPersonas().map(p => (p.id === "personal" ? { ...p, defaultBoardId: "b1" } : p));
+  assert.deepEqual(validateState(validState({ personas })).state.personas, personas);
+});
+
+test("validateState refuses personas that break the persona rules", () => {
+  const result = validateState(validState({ personas: [{ ...defaultPersonas()[0], remindFrom: "09:00" }, defaultPersonas()[1]] }));
+  assert.equal(result.ok, false);
+  assert.match(result.error, /work/);
+  assert.equal(validateState(validState({ personas: [defaultPersonas()[0]] })).ok, false);
+  assert.equal(validateState(validState({ personas: [{ id: "work" }, defaultPersonas()[1]] })).ok, false);
+});
+
+test("loadState reads personas from rows and defaults a missing row", async () => {
+  const personaRow = { id: "work", remind_from: "08:30", remind_to: "18:30", remind_days: "1,2", default_board_id: "" };
+  const loaded = await loadState(createFakeD1({ personas: [personaRow] }));
+  assert.deepEqual(loaded.personas, [
+    { id: "work", remindFrom: "08:30", remindTo: "18:30", remindDays: [1, 2], defaultBoardId: "" },
+    defaultPersonas()[1],
+  ]);
+  assert.deepEqual((await loadState(createFakeD1())).personas, defaultPersonas());
+});
+
+test("loadState gives boards without a stored persona the personal persona", async () => {
+  const loaded = await loadState(createFakeD1({ boards: [{ id: "b1", name: "P", position: 0 }] }));
+  assert.equal(loaded.boards[0].persona, "personal");
+});
+
+test("saveState rewrites both persona rows and stores each board's persona", async () => {
+  const db = createFakeD1({ rev: 0 });
+  const { state } = validateState(validState({ boards: [validBoard({ persona: "work" })] }));
+  await saveState(db, state, 0);
+  const statements = db.batches[0];
+  assert.ok(statements.some(s => s.sql === "DELETE FROM personas"));
+  const personaInserts = statements.filter(s => /^INSERT INTO personas/.test(s.sql));
+  assert.deepEqual(personaInserts.map(s => s.args[0]), ["work", "personal"]);
+  assert.deepEqual(personaInserts[0].args, ["work", "", "", "0,1,2,3,4,5,6", ""]);
+  assert.deepEqual(statements.find(s => /^INSERT INTO boards/.test(s.sql)).args, ["b1", "Personal", "work", 0]);
 });

@@ -29,7 +29,7 @@ function initialize(params) {
 }
 
 const toolContext = (state, deps, deleted) => ({
-  state: { boards: state.boards, tasks: state.tasks, goals: state.goals },
+  state: { boards: state.boards, tasks: state.tasks, goals: state.goals, personas: state.personas },
   deleted,
   today: todayIn(deps.timeZone, deps.now()),
   newId: deps.newId,

@@ -6,6 +6,7 @@ import { recordSession } from "../goals/repeat.js";
 import { fail, requireText, resolveMatrix, resolveGoal, schema, matrixRef, statusField } from "./arguments.js";
 import { taskView } from "./views.js";
 import { setDone } from "../matrix/status.js";
+import { DEFAULT_PERSONA } from "../personas/validate.js";
 import { applyProgressArgs, stopTracking, progressField, blockedReasonField, progressFilter, progressFilterFor } from "./progress.js";
 import {
   GOAL_QUADRANT, TASK_GOAL_SCHEMA, newTaskGoal, newTaskGoalFields, requireGoalMatrix, requireRepeatDate, applyPlacementArgs,
@@ -167,7 +168,7 @@ function deleteTask(args, { state }) {
 }
 
 function addMatrix(args, { state, newId }) {
-  const board = { id: newId(), name: requireText(args.name, "name") };
+  const board = { id: newId(), name: requireText(args.name, "name"), persona: DEFAULT_PERSONA };
   return { state: { ...state, boards: [...state.boards, board] }, result: board };
 }
 

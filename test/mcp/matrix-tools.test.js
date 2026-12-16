@@ -122,6 +122,7 @@ test("delete_task removes the task", () => {
 
 test("add_matrix and rename_matrix", () => {
   const added = call("add_matrix", { name: "Home" });
+  assert.equal(added.state.boards.at(-1).persona, "personal");
   assert.equal(added.state.boards.at(-1).name, "Home");
   const renamed = call("rename_matrix", { matrix: "work", name: "Job" });
   assert.equal(renamed.state.boards.find(b => b.id === "b2").name, "Job");

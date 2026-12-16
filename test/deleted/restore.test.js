@@ -19,7 +19,7 @@ const restored = (state, entry) => {
   return result;
 };
 const unlinkGoal = s => ({ ...s, goals: [], tasks: s.tasks.map(t => ({ ...t, goalId: "", stageId: "" })) });
-const removeMatrix = (s, id) => ({ boards: without(s.boards, id), goals: s.goals.filter(g => g.boardId !== id), tasks: s.tasks.filter(t => t.boardId !== id) });
+const removeMatrix = (s, id) => ({ ...s, boards: without(s.boards, id), goals: s.goals.filter(g => g.boardId !== id), tasks: s.tasks.filter(t => t.boardId !== id) });
 
 test("a task comes back at its old position", () => {
   const { entry, after } = deleteWith(s => ({ ...s, tasks: without(s.tasks, "t2") }));
@@ -116,4 +116,13 @@ test("a task deleted before progress existed comes back not tracked and passes v
   const { state } = restored(after, entry);
   assert.deepEqual(state.tasks[1], planner().tasks[1]);
   assert.equal(validateState(state).ok, true);
+});
+
+test("a matrix restored from an old payload gets the personal persona, a new one keeps its own", () => {
+  const { entry, after } = deleteWith(s => removeMatrix(s, "b2"));
+  const { persona, ...old } = entry.payload.board;
+  const fromOld = restored(after, { ...entry, payload: { ...entry.payload, board: old } });
+  assert.equal(fromOld.state.boards.find(b => b.id === "b2").persona, "personal");
+  assert.equal(restored(after, entry).state.boards.find(b => b.id === "b2").persona, "work");
+  assert.deepEqual(fromOld.state.personas, planner().personas);
 });

@@ -1,5 +1,6 @@
 // Puts one Recently deleted entry back into the planner state, fitting it to what still exists.
 import { withStatusDefaults } from "../matrix/status.js";
+import { withPersonaDefault } from "../personas/validate.js";
 
 const NO_MATRIX = "Add a matrix first";
 
@@ -36,10 +37,10 @@ function restoreTask(state, { task, position }) {
 }
 
 function restoreMatrix(state, { board, position, tasks, goals }) {
-  const boards = hasId(state.boards, board.id) ? state.boards : insertAt(state.boards, board, position);
+  const boards = hasId(state.boards, board.id) ? state.boards : insertAt(state.boards, withPersonaDefault(board), position);
   const allGoals = [...state.goals, ...goals.filter(missingFrom(state.goals))];
   const returned = tasks.filter(missingFrom(state.tasks)).map(t => fitGoalLinks(withStatusDefaults(t), allGoals));
-  return restored({ boards, goals: allGoals, tasks: [...state.tasks, ...returned] });
+  return restored({ ...state, boards, goals: allGoals, tasks: [...state.tasks, ...returned] });
 }
 
 function restoreGoal(state, { goal, position, tasks, links }) {
