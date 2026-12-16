@@ -36,13 +36,14 @@ function toggleDone(t){
   afterDoneChange(t, wasDone);
 }
 // A task just finished stays on its card for a few seconds so a mis-tick can be undone, then leaves the quadrant.
-const LEAVE_DELAY_MS = 5000;
+// The same window as the Undo toast, so the card never leaves while Undo is still offered.
+const UNDO_WINDOW_MS = 5000;
 const leaving = new Map();  // task id -> timer; in memory only, so a reload simply drops finished tasks
 const isInMatrix = t => !t.done || leaving.has(t.id);
 function stopLeaving(id){ clearTimeout(leaving.get(id)); leaving.delete(id); }
 function startLeaving(id){
   stopLeaving(id);
-  leaving.set(id, setTimeout(() => { leaving.delete(id); render(); }, LEAVE_DELAY_MS));
+  leaving.set(id, setTimeout(() => { leaving.delete(id); render(); }, UNDO_WINDOW_MS));
 }
 function reopenTask(t){
   stopLeaving(t.id);
@@ -52,7 +53,7 @@ function reopenTask(t){
 function afterDoneChange(t, wasDone){
   if (t.done && !wasDone){
     startLeaving(t.id); render();
-    showUndo("Done", () => reopenTask(task(t.id)));
+    showUndo("Done", () => { const current = task(t.id); if (current) reopenTask(current); });
     return;
   }
   if (!t.done) stopLeaving(t.id);
@@ -601,7 +602,7 @@ function openDoneLog(scope = "this"){
     <div class="btns"><button class="btn" id="dClear">Clear done older than ${CLEAR_AFTER_DAYS} days</button></div>`;
   $("#dScope").value = scope;
   $("#dScope").onchange = e => openDoneLog(e.target.value);
-  $("#dClear").onclick = () => clearOldDone(ids);
+  $("#dClear").onclick = () => clearOldDone(scope, ids);
   $("#sheet").querySelectorAll("[data-reopen]").forEach(btn => btn.onclick = () => {
     reopenTask(task(btn.closest("[data-id]").dataset.id));
     openDoneLog(scope); toast("Reopened");
@@ -609,14 +610,18 @@ function openDoneLog(scope = "this"){
   $("#scrim").classList.add("side");
   openSheet();
 }
-async function clearOldDone(boardIds){
+async function clearOldDone(scope, boardIds){
   const cutoff = Date.now() - CLEAR_AFTER_DAYS * DAY_MS;
   const old = doneTasksOf(boardIds).filter(t => t.doneAt < cutoff);  // doneAt 0 (unknown) counts as old
   if (!old.length){ toast(`Nothing done more than ${CLEAR_AFTER_DAYS} days ago`); return; }
-  if (!await askConfirm("Clear old done tasks", `Remove ${old.length} task${old.length === 1 ? "" : "s"} done more than ${CLEAR_AFTER_DAYS} days ago? ${RESTORE_HINT}`, "Clear")) return;
-  const gone = new Set(old);
-  S.tasks = S.tasks.filter(t => !gone.has(t));
-  render(); toast(`Cleared ${old.length}`);
+  $("#scrim").classList.remove("side");  // the confirm is a normal dialog, not a side panel
+  const confirmed = await askConfirm("Clear old done tasks", `Remove ${old.length} task${old.length === 1 ? "" : "s"} done more than ${CLEAR_AFTER_DAYS} days ago? ${RESTORE_HINT}`, "Clear");
+  if (confirmed){
+    const gone = new Set(old);
+    S.tasks = S.tasks.filter(t => !gone.has(t));
+    render(); toast(`Cleared ${old.length}`);
+  }
+  openDoneLog(scope);
 }
 const VIEW_SEGMENTS = {matrix:"", goals:"goals", list:"tasks"};
 const pathFor = (persona, view) => `/${persona}${VIEW_SEGMENTS[view] ? "/" + VIEW_SEGMENTS[view] : ""}`;
@@ -942,7 +947,7 @@ function removeTask(id, fromSheet){
 function showUndo(msg, undo){
   const tt=$("#toast"); tt.innerHTML = esc(msg)+` · <u style="pointer-events:auto;cursor:pointer" id="undo">Undo</u>`; tt.style.pointerEvents="auto"; tt.classList.add("show");
   $("#undo").onclick = ()=>{ undo(); tt.classList.remove("show"); };
-  clearTimeout(toast._t); toast._t=setTimeout(()=>{tt.classList.remove("show"); tt.style.pointerEvents="none";},4000);
+  clearTimeout(toast._t); toast._t=setTimeout(()=>{tt.classList.remove("show"); tt.style.pointerEvents="none";},UNDO_WINDOW_MS);
 }
 // Resolves to the trimmed text, or null on cancel (and on empty text unless allowEmpty).
 function askText(title, value, label, allowEmpty = false){
