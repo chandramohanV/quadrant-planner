@@ -1,7 +1,8 @@
 // MCP tools for goals (list_goals, add_goal, add_stage), and the goal, stage and repeat options of the task tools.
 import { isRealDate } from "../shared/dates.js";
 import { REPEATS } from "../goals/repeat.js";
-import { fail, requireText, resolveMatrix, resolveGoal, schema, matrixRef, statusField } from "./arguments.js";
+import { fail, requireText, resolveMatrix, resolveGoal, schema, matrixRef, statusField, personaField, onPersonaBoard } from "./arguments.js";
+import { DEFAULT_PERSONA } from "../personas/validate.js";
 import { goalView } from "./views.js";
 
 // Goal work is usually important but not urgent.
@@ -92,7 +93,8 @@ const GOAL_STATUS_FILTERS = { open: goal => !goal.done, done: goal => goal.done,
 function listGoals(args, { state }) {
   const board = args.matrix === undefined ? null : resolveMatrix(state.boards, args.matrix);
   const status = GOAL_STATUS_FILTERS[args.status ?? "open"] ?? fail('status must be "open", "done" or "all"');
-  const goals = state.goals.filter(g => (!board || g.boardId === board.id) && status(g));
+  const inPersona = onPersonaBoard(state.boards, args.persona);
+  const goals = state.goals.filter(g => (!board || g.boardId === board.id) && inPersona(g.boardId) && status(g));
   return { result: { goals: goals.map(g => goalView(g, state)) } };
 }
 
@@ -105,7 +107,7 @@ function stageTitles(value, newId) {
 // The goal's matrix: a new one named after it, or an existing one.
 function goalMatrix(args, boards, title, newId) {
   if (args.new_matrix === true) {
-    const board = { id: newId(), name: title };
+    const board = { id: newId(), name: title, persona: DEFAULT_PERSONA };
     return { board, boards: [...boards, board] };
   }
   if (args.matrix !== undefined) return { board: resolveMatrix(boards, args.matrix), boards };
@@ -133,7 +135,7 @@ function addStage(args, { state, newId }) {
 export const GOAL_TOOLS = [
   { name: "list_goals", handler: listGoals,
     description: "List goals with their why, target date, progress of one-off tasks, stages with open/done counts, and repeating practice with streaks.",
-    inputSchema: schema({ matrix: matrixRef, status: statusField }) },
+    inputSchema: schema({ matrix: matrixRef, persona: personaField, status: statusField }) },
   { name: "add_goal", handler: addGoal, write: true,
     description: "Create a goal (something to learn or achieve) with optional ordered stages. Put it in an existing matrix, or give it its own with new_matrix. Then add tasks with add_task goal/stage, and repeating practice with repeat.",
     inputSchema: schema({

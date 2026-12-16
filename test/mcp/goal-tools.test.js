@@ -75,3 +75,14 @@ test("list_goals reports progress of one-off tasks, stages and practice", () => 
 test("list_tasks filters by goal", () => {
   assert.deepEqual(ids(call("list_tasks", { goal: "Learn Spanish", status: "all" }, goalState())).sort(), ["g-t1", "g-t2", "g-t3"]);
 });
+
+test("list_goals filters by persona", () => {
+  const state = goalState();
+  assert.equal(call("list_goals", { persona: "personal" }, state).result.goals.length, 1);
+  assert.equal(call("list_goals", { persona: "work" }, state).result.goals.length, 0);
+  assert.match(call("list_goals", { persona: "play" }, state).error, /persona must be "work" or "personal"/);
+});
+
+test("add_goal new_matrix creates a personal matrix", () => {
+  assert.equal(call("add_goal", { title: "Run", new_matrix: true }).state.boards.at(-1).persona, "personal");
+});

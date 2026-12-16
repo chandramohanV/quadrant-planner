@@ -3,7 +3,7 @@ import { isRealDate, addDays } from "../shared/dates.js";
 import { REMIND_CHANNELS, REMIND_BEFORE_MINUTES, REMIND_AT_PATTERN, reminderDefaults, followQuadrant } from "../matrix/quadrants.js";
 import { DEFAULT_MINUTES } from "../matrix/calendar.js";
 import { recordSession } from "../goals/repeat.js";
-import { fail, requireText, resolveMatrix, resolveGoal, schema, matrixRef, statusField } from "./arguments.js";
+import { fail, requireText, resolveMatrix, resolveGoal, schema, matrixRef, statusField, personaField, checkPersona, onPersonaBoard } from "./arguments.js";
 import { taskView } from "./views.js";
 import { setDone } from "../matrix/status.js";
 import { DEFAULT_PERSONA } from "../personas/validate.js";
@@ -84,9 +84,10 @@ const DUE_FILTERS = {
 const STATUS_FILTERS = { open: task => !task.done, done: task => task.done, all: () => true };
 
 function listMatrices(args, { state }) {
-  const matrices = state.boards.map(b => {
+  const inPersona = onPersonaBoard(state.boards, args.persona);
+  const matrices = state.boards.filter(b => inPersona(b.id)).map(b => {
     const tasks = state.tasks.filter(t => t.boardId === b.id);
-    return { id: b.id, name: b.name, open_tasks: tasks.filter(t => !t.done).length, done_tasks: tasks.filter(t => t.done).length };
+    return { id: b.id, name: b.name, persona: b.persona, open_tasks: tasks.filter(t => !t.done).length, done_tasks: tasks.filter(t => t.done).length };
   });
   return { result: { matrices } };
 }
@@ -99,7 +100,8 @@ function listTasks(args, { state, today, timeZone }) {
   const progress = args.progress === undefined ? () => true : progressFilterFor(args.progress);
   const due = DUE_FILTERS[args.due ?? "any"] ?? fail('due must be "overdue", "today", "week" or "any"');
   const search = typeof args.search === "string" ? args.search.toLowerCase() : "";
-  const tasks = state.tasks.filter(t => (!board || t.boardId === board.id) && (!goal || t.goalId === goal.id)
+  const inPersona = onPersonaBoard(state.boards, args.persona);
+  const tasks = state.tasks.filter(t => (!board || t.boardId === board.id) && inPersona(t.boardId) && (!goal || t.goalId === goal.id)
     && (!quadrant || t.q === quadrant) && status(t) && progress(t) && due(t, today)
     && (!search || `${t.title}\n${t.notes}`.toLowerCase().includes(search)));
   return { result: { today, count: tasks.length, tasks: tasks.map(t => taskView(t, state, timeZone)) } };
@@ -168,13 +170,22 @@ function deleteTask(args, { state }) {
 }
 
 function addMatrix(args, { state, newId }) {
-  const board = { id: newId(), name: requireText(args.name, "name"), persona: DEFAULT_PERSONA };
+  const board = { id: newId(), name: requireText(args.name, "name"), persona: args.persona === undefined ? DEFAULT_PERSONA : checkPersona(args.persona) };
   return { state: { ...state, boards: [...state.boards, board] }, result: board };
 }
 
+// A persona's default matrix must be one of its own, so moving that matrix away clears the default.
+function clearDefaultsOf(personas, board) {
+  return personas.map(p => (p.defaultBoardId === board.id && p.id !== board.persona ? { ...p, defaultBoardId: "" } : p));
+}
+
 function renameMatrix(args, { state }) {
-  const board = { ...resolveMatrix(state.boards, args.matrix), name: requireText(args.name, "name") };
-  return { state: { ...state, boards: state.boards.map(b => (b.id === board.id ? board : b)) }, result: board };
+  const current = resolveMatrix(state.boards, args.matrix);
+  if (args.name === undefined && args.persona === undefined) fail("Pass name, persona or both");
+  const board = { ...current, name: args.name === undefined ? current.name : requireText(args.name, "name"),
+    persona: args.persona === undefined ? current.persona : checkPersona(args.persona) };
+  const boards = state.boards.map(b => (b.id === board.id ? board : b));
+  return { state: { ...state, boards, personas: clearDefaultsOf(state.personas, board) }, result: board };
 }
 
 /* ---------- definitions ---------- */
@@ -193,10 +204,10 @@ const remindAt = { type: "string",
 
 export const MATRIX_TOOLS = [
   { name: "list_matrices", handler: listMatrices, description: "List matrices (task boards) with open and done counts.",
-    inputSchema: schema({}) },
+    inputSchema: schema({ persona: personaField }) },
   { name: "list_tasks", handler: listTasks, description: "List tasks with filters. Returns today's date for working out deadlines.",
     inputSchema: schema({
-      matrix: matrixRef, quadrant: quadrantField, status: statusField, progress: progressFilter,
+      matrix: matrixRef, persona: personaField, quadrant: quadrantField, status: statusField, progress: progressFilter,
       due: { type: "string", enum: ["overdue", "today", "week", "any"], description: "week = today and the next 6 days" },
       search: { type: "string", description: "Case-insensitive text in title or notes" },
       goal: { type: "string", description: "Only tasks of this goal (title or id)" },
@@ -224,7 +235,7 @@ export const MATRIX_TOOLS = [
   { name: "delete_task", handler: deleteTask, write: true, description: "Delete a task. It can be restored with restore_deleted for 30 days.",
     inputSchema: schema({ id: { type: "string" } }, ["id"]) },
   { name: "add_matrix", handler: addMatrix, write: true, description: "Create a new matrix.",
-    inputSchema: schema({ name: { type: "string" } }, ["name"]) },
-  { name: "rename_matrix", handler: renameMatrix, write: true, description: "Rename a matrix.",
-    inputSchema: schema({ matrix: matrixRef, name: { type: "string" } }, ["matrix", "name"]) },
+    inputSchema: schema({ name: { type: "string" }, persona: { ...personaField, description: "Default personal" } }, ["name"]) },
+  { name: "rename_matrix", handler: renameMatrix, write: true, description: "Rename a matrix, or move it to another persona (Work or Personal), or both.",
+    inputSchema: schema({ matrix: matrixRef, name: { type: "string" }, persona: personaField }, ["matrix"]) },
 ];

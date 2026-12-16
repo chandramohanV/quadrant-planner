@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runTool } from "../../src/mcp/tools.js";
+import { personasProblem } from "../../src/personas/validate.js";
 import { TODAY, task, sampleState, call, ids } from "../helpers/tool-state.js";
 
 test("list_matrices counts open and done", () => {
   const { result } = call("list_matrices");
   assert.deepEqual(result.matrices, [
-    { id: "b1", name: "Personal", open_tasks: 2, done_tasks: 1 },
-    { id: "b2", name: "Work", open_tasks: 2, done_tasks: 0 },
+    { id: "b1", name: "Personal", persona: "personal", open_tasks: 2, done_tasks: 1 },
+    { id: "b2", name: "Work", persona: "work", open_tasks: 2, done_tasks: 0 },
   ]);
 });
 
@@ -269,4 +270,44 @@ test("list_tasks filters by progress", () => {
   assert.deepEqual(ids(call("list_tasks", { progress: "blocked" }, state)), ["b"]);
   assert.deepEqual(ids(call("list_tasks", { progress: "tracked" }, state)).sort(), ["b", "c"]);
   assert.equal(call("list_tasks", { progress: "done" }, state).ok, false);
+});
+
+const PERSONA_ERROR = /persona must be "work" or "personal"/;
+
+test("list_matrices, list_tasks filter by persona", () => {
+  assert.deepEqual(call("list_matrices", { persona: "work" }).result.matrices.map(m => m.id), ["b2"]);
+  assert.deepEqual(ids(call("list_tasks", { persona: "work" })).sort(), ["t2", "t3"]);
+  assert.deepEqual(ids(call("list_tasks", { persona: "personal" })), ["t1", "t5"]);
+});
+
+test("persona filters reject unknown personas", () => {
+  assert.match(call("list_matrices", { persona: "play" }).error, PERSONA_ERROR);
+  assert.match(call("list_tasks", { persona: "play" }).error, PERSONA_ERROR);
+});
+
+test("add_matrix takes a persona, defaulting to personal", () => {
+  assert.equal(call("add_matrix", { name: "Ops", persona: "work" }).state.boards.at(-1).persona, "work");
+  assert.match(call("add_matrix", { name: "Ops", persona: "play" }).error, PERSONA_ERROR);
+});
+
+test("rename_matrix moves a matrix to another persona", () => {
+  const { state, result } = call("rename_matrix", { matrix: "Work", persona: "personal" });
+  assert.equal(result.persona, "personal");
+  assert.equal(state.boards.find(b => b.id === "b2").name, "Work");
+  assert.match(call("rename_matrix", { matrix: "Work", persona: "play" }).error, PERSONA_ERROR);
+});
+
+test("moving a matrix clears the default matrix it was for its persona", () => {
+  const start = sampleState();
+  start.personas = start.personas.map(p => (p.id === "work" ? { ...p, defaultBoardId: "b2" } : p));
+  const { state } = call("rename_matrix", { matrix: "Work", persona: "personal" }, start);
+  assert.equal(state.personas.find(p => p.id === "work").defaultBoardId, "");
+  assert.equal(personasProblem(state.personas, state.boards), null);
+});
+
+test("renaming a matrix keeps the default matrix", () => {
+  const start = sampleState();
+  start.personas = start.personas.map(p => (p.id === "work" ? { ...p, defaultBoardId: "b2" } : p));
+  const { state } = call("rename_matrix", { matrix: "Work", name: "Job" }, start);
+  assert.equal(state.personas.find(p => p.id === "work").defaultBoardId, "b2");
 });
