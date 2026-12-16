@@ -4,7 +4,7 @@ import { runTool } from "../../src/mcp/tools.js";
 export const TODAY = "2026-11-27";
 export const task = (over = {}) => ({ id: "t1", boardId: "b1", q: 2, title: "Plan roadmap", notes: "", date: "", time: "",
   dur: 30, done: false, created: 1, remindBy: [], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0,
-  doneCount: 0, ...over });
+  doneCount: 0, status: "", blockedReason: "", ...over });
 export const sampleState = () => ({
   boards: [{ id: "b1", name: "Personal" }, { id: "b2", name: "Work" }],
   tasks: [

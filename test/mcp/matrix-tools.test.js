@@ -48,7 +48,7 @@ test("add_task uses defaults", () => {
   assert.equal(ok, true);
   const added = state.tasks.at(-1);
   assert.deepEqual(added, { id: added.id, boardId: "b1", q: 1, title: "Write report", notes: "", date: "", time: "",
-    dur: 30, done: false, created: 1000, remindBy: ["phone", "email"], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0 });
+    dur: 30, done: false, created: 1000, remindBy: ["phone", "email"], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0, status: "", blockedReason: "" });
   assert.equal(result.id, added.id);
   assert.equal(result.matrix, "Personal");
 });
@@ -57,7 +57,7 @@ test("add_task stores a deadline and options", () => {
   const { state } = call("add_task", { title: "Send invoice", matrix: "Work", quadrant: 2, due_date: "2026-11-28",
     due_time: "17:00", duration_minutes: 45, notes: "PDF" });
   assert.deepEqual(state.tasks.at(-1), { id: state.tasks.at(-1).id, boardId: "b2", q: 2, title: "Send invoice",
-    notes: "PDF", date: "2026-11-28", time: "17:00", dur: 45, done: false, created: 1000, remindBy: ["email"], remindBefore: 1440, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0 });
+    notes: "PDF", date: "2026-11-28", time: "17:00", dur: 45, done: false, created: 1000, remindBy: ["email"], remindBefore: 1440, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0, status: "", blockedReason: "" });
 });
 
 test("add_task ids are safe base-36", () => {

@@ -1,4 +1,5 @@
 // Puts one Recently deleted entry back into the planner state, fitting it to what still exists.
+import { withStatusDefaults } from "../matrix/status.js";
 
 const NO_MATRIX = "Add a matrix first";
 
@@ -30,14 +31,14 @@ function restoreTask(state, { task, position }) {
   if (hasId(state.tasks, task.id)) return restored(state);
   if (!state.boards.length) return refused(NO_MATRIX);
   const { board, note } = placeIn(state.boards, task.boardId);
-  const placed = fitGoalLinks({ ...task, boardId: board.id }, state.goals);
+  const placed = fitGoalLinks(withStatusDefaults({ ...task, boardId: board.id }), state.goals);
   return restored({ ...state, tasks: insertAt(state.tasks, placed, position) }, note);
 }
 
 function restoreMatrix(state, { board, position, tasks, goals }) {
   const boards = hasId(state.boards, board.id) ? state.boards : insertAt(state.boards, board, position);
   const allGoals = [...state.goals, ...goals.filter(missingFrom(state.goals))];
-  const returned = tasks.filter(missingFrom(state.tasks)).map(t => fitGoalLinks(t, allGoals));
+  const returned = tasks.filter(missingFrom(state.tasks)).map(t => fitGoalLinks(withStatusDefaults(t), allGoals));
   return restored({ boards, goals: allGoals, tasks: [...state.tasks, ...returned] });
 }
 
@@ -49,7 +50,7 @@ function restoreGoal(state, { goal, position, tasks, links }) {
   const stageByTask = new Map(links.map(link => [link.taskId, link.stageId]));
   const isFreeInMatrix = t => stageByTask.has(t.id) && t.goalId === "" && t.boardId === board.id;
   const relinked = state.tasks.map(t => (isFreeInMatrix(t) ? fitGoalLinks({ ...t, goalId: goal.id, stageId: stageByTask.get(t.id) }, goals) : t));
-  const returned = tasks.filter(missingFrom(state.tasks)).map(t => fitGoalLinks({ ...t, boardId: board.id }, goals));
+  const returned = tasks.filter(missingFrom(state.tasks)).map(t => fitGoalLinks(withStatusDefaults({ ...t, boardId: board.id }), goals));
   return restored({ ...state, goals, tasks: [...relinked, ...returned] }, note);
 }
 

@@ -1,10 +1,11 @@
 // Loads and saves the whole {boards, tasks, goals} state in D1 as one revision, with the matrix and goal columns.
 import { insertSql, rowValues, itemFromRow } from "../shared/columns.js";
 import { BOARD_COLUMNS, TASK_MATRIX_COLUMNS } from "../matrix/rows.js";
+import { TASK_STATUS_COLUMNS } from "../matrix/status.js";
 import { GOAL_COLUMNS, STAGE_COLUMNS, TASK_GOAL_COLUMNS, goalsFromRows, stagesWithGoal } from "../goals/rows.js";
 import { listDeletedItemIds, deletedChangeStatements } from "../deleted/store.js";
 
-const TASK_COLUMNS = [...TASK_MATRIX_COLUMNS, ...TASK_GOAL_COLUMNS];
+const TASK_COLUMNS = [...TASK_MATRIX_COLUMNS, ...TASK_GOAL_COLUMNS, ...TASK_STATUS_COLUMNS];
 const SELECT_REV = "SELECT rev FROM meta WHERE id = 1";
 
 async function currentRev(db) {

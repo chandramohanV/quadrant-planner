@@ -62,7 +62,7 @@ test("normalizeData fills missing task fields and rounds minutes", () => {
   const { QuadrantSync } = setup();
   const result = QuadrantSync.normalizeData({ boards: [board], tasks: [{ id: "t1", boardId: "b1", title: "Old", dur: 7.6 }] });
   assert.deepEqual(plain({ ...result.tasks[0], created: 0 }), { id: "t1", boardId: "b1", q: 1, title: "Old", notes: "", date: "",
-    time: "", dur: 8, done: false, created: 0, remindBy: [], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0 });
+    time: "", dur: 8, done: false, created: 0, remindBy: [], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0, status: "", blockedReason: "" });
   assert.equal(Number.isInteger(result.tasks[0].created), true);
 });
 
@@ -333,4 +333,41 @@ test("client recordSession matches the server", async () => {
     assert.deepEqual(plain(QuadrantSync.recordSession(task, today)), server.recordSession(task, today), `${repeat} ${date} ${today}`);
   }
   assert.deepEqual(plain(QuadrantSync.REPEATS), server.REPEATS);
+});
+
+test("client setStatus and setDone match the server", async () => {
+  const { QuadrantSync } = setup();
+  const server = await import("../src/matrix/status.js");
+  const untracked = { id: "t", done: false, status: "", blockedReason: "", repeat: "" };
+  const tasks = [untracked, { ...untracked, status: "blocked", blockedReason: "Why" }, { ...untracked, status: "done", done: true }];
+  const cases = [["doing", ""], ["done", ""], ["blocked", "  Waiting on key  "], ["blocked", "x".repeat(250)], ["", ""], ["todo", "ignored"]];
+  for (const task of tasks) {
+    for (const [status, reason] of cases) {
+      assert.deepEqual(plain(QuadrantSync.setStatus(task, status, reason)), server.setStatus(task, status, reason), `${task.status}->${status}`);
+    }
+    for (const done of [true, false]) {
+      assert.deepEqual(plain(QuadrantSync.setDone(task, done)), server.setDone(task, done), `${task.status} done ${done}`);
+    }
+  }
+  const repeating = { ...untracked, repeat: "daily" };
+  assert.throws(() => QuadrantSync.setStatus(repeating, "todo"), /repeating/);
+  assert.throws(() => QuadrantSync.setStatus(untracked, "x"), /Unknown status/);
+  assert.deepEqual(plain(QuadrantSync.STATUSES), server.STATUSES);
+  assert.deepEqual(plain(QuadrantSync.STATUS_LABELS), server.STATUS_LABELS);
+});
+
+test("normalizeData fills progress and keeps only what the rules allow", () => {
+  const { QuadrantSync } = setup();
+  const result = QuadrantSync.normalizeData({ boards: [board], tasks: [
+    { ...fullTask, id: "old" },
+    { ...fullTask, id: "blocked", status: "blocked", blockedReason: "Waiting" },
+    { ...fullTask, id: "mismatch", status: "doing", done: true },
+    { ...fullTask, id: "bogus", status: "x", blockedReason: "Why" },
+    { ...fullTask, id: "repeats", status: "todo", repeat: "daily", date: "2026-12-01" },
+    { ...fullTask, id: "reason", status: "todo", blockedReason: "Stray" },
+  ] });
+  assert.deepEqual(plain(result.tasks.map(t => [t.id, t.status, t.done, t.blockedReason])), [
+    ["old", "", false, ""], ["blocked", "blocked", false, "Waiting"], ["mismatch", "doing", false, ""],
+    ["bogus", "", false, ""], ["repeats", "", false, ""], ["reason", "todo", false, ""],
+  ]);
 });

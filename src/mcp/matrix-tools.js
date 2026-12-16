@@ -120,7 +120,7 @@ function addTask(args, { state, newId, now, today, timeZone }) {
   const task = requireRepeatDate({
     id: newId(), boardId: board.id, q,
     title: requireText(args.title, "title"), notes: typeof args.notes === "string" ? args.notes : "", date, time,
-    dur: args.duration_minutes === undefined ? DEFAULT_MINUTES : checkMinutes(args.duration_minutes), done: false,
+    dur: args.duration_minutes === undefined ? DEFAULT_MINUTES : checkMinutes(args.duration_minutes), done: false, status: "", blockedReason: "",
     created: now,
     ...applyReminderArgs(reminderDefaults(q), args),
     ...newTaskGoalFields(args, goal, stage),

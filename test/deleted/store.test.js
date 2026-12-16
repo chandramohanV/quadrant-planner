@@ -9,7 +9,7 @@ const boardRow = { id: "b1", name: "Personal", position: 0 };
 const taskRow = { id: "t1", board_id: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: 0, created: 1, position: 0 };
 const state = tasks => ({ boards: [{ id: "b1", name: "Personal" }], goals: [], tasks });
 const savedTask = { id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: false, created: 1,
-  remindBy: [], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0 };
+  remindBy: [], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0, status: "", blockedReason: "" };
 const deletedRow = (over = {}) => ({ id: "d1", kind: "task", item_id: "t1", title: "Plan", deleted_at: NOW,
   payload: JSON.stringify({ task: savedTask, position: 0, boardName: "Personal" }), ...over });
 const options = { now: NOW, newId: () => "d-new" };

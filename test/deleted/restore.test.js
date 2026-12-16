@@ -108,3 +108,12 @@ test("a stage comes back at its position with its tasks", () => {
   assert.deepEqual(state.goals[0].stages.map(st => st.id), ["s1", "s2"]);
   assert.equal(state.tasks.find(t => t.id === "t2").stageId, "s1");
 });
+
+test("a task deleted before progress existed comes back not tracked and passes validation", () => {
+  const { entry, after } = deleteWith(s => ({ ...s, tasks: without(s.tasks, "t2") }));
+  delete entry.payload.task.status;
+  delete entry.payload.task.blockedReason;
+  const { state } = restored(after, entry);
+  assert.deepEqual(state.tasks[1], planner().tasks[1]);
+  assert.equal(validateState(state).ok, true);
+});

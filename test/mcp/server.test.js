@@ -5,7 +5,7 @@ import { handleMcp } from "../../src/mcp/server.js";
 const baseState = () => ({
   rev: 4,
   boards: [{ id: "b1", name: "Personal" }],
-  tasks: [{ id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: false, created: 1 }],
+  tasks: [{ id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: false, created: 1, status: "" }],
   goals: [],
 });
 
@@ -111,7 +111,7 @@ test("tools/call write saves with the loaded revision", async () => {
 });
 
 test("write retries on conflict and keeps the other edit", async () => {
-  const appEdit = { id: "app1", boardId: "b1", q: 1, title: "Added in app", notes: "", date: "", time: "", dur: 30, done: false, created: 2 };
+  const appEdit = { id: "app1", boardId: "b1", q: 1, title: "Added in app", notes: "", date: "", time: "", dur: 30, done: false, created: 2, status: "" };
   const store = memoryStore(baseState(), {
     beforeSave: (data, attempt) => (attempt === 1 ? { ...data, rev: data.rev + 1, tasks: [...data.tasks, appEdit] } : data),
   });

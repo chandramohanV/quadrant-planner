@@ -63,6 +63,27 @@ const QuadrantSync = (() => {
     return { ...task, date, remindAt, streak: isOnTime ? task.streak + 1 : 1, doneCount: task.doneCount + 1 };
   }
 
+  // Opt-in task progress, mirrored from src/matrix/status.js (test/sync.test.js checks they agree).
+  const STATUSES = ["todo", "doing", "blocked", "done"];
+  const STATUS_LABELS = { todo: "To do", doing: "In progress", blocked: "Blocked", done: "Done" };
+  const MAX_BLOCKED_REASON = 200;
+  const isStatus = value => value === "" || STATUSES.includes(value);
+
+  // Returns the task with a new status; "" stops tracking and leaves done as it was.
+  function setStatus(task, status, reason = "") {
+    if (!isStatus(status)) throw new Error(`Unknown status "${status}"`);
+    if (status !== "" && task.repeat) throw new Error("A repeating task can't have a status");
+    const done = status === "" ? task.done : status === "done";
+    const blockedReason = status === "blocked" ? reason.trim().slice(0, MAX_BLOCKED_REASON) : "";
+    return { ...task, status, done, blockedReason };
+  }
+
+  // Ticking or unticking: a tracked task moves between Done and To do, an untracked one just flips done.
+  function setDone(task, done) {
+    if (task.status === "") return { ...task, done };
+    return { ...task, done, status: done ? "done" : "todo", blockedReason: "" };
+  }
+
   class Unauthorized extends Error {}
 
   // Must match the server's id rule: ids are written into HTML attributes.
@@ -111,15 +132,23 @@ const QuadrantSync = (() => {
     const goalsById = new Map(goals.map(g => [g.id, g]));
     const tasks = uniqueById(input.tasks).filter(t => boardIds.has(t.boardId)).map(t => {
       const date = text(t.date);
+      const repeat = REPEATS.includes(t.repeat) && dateText(date) ? t.repeat : "";
       return {
         id: t.id, boardId: t.boardId, q: quadrant(t.q), title: text(t.title), notes: text(t.notes), date,
         time: text(t.time), dur: wholeNumber(t.dur, DEFAULT_MINUTES), done: t.done === true,
         created: wholeNumber(t.created, Date.now()), remindBy: remindChannels(t.remindBy), remindBefore: remindBefore(t.remindBefore),
         remindAt: remindAt(t.remindAt), ...goalLinks(t, goalsById),
-        repeat: REPEATS.includes(t.repeat) && dateText(date) ? t.repeat : "", streak: count(t.streak), doneCount: count(t.doneCount),
+        repeat, streak: count(t.streak), doneCount: count(t.doneCount), ...progressOf(t, t.done === true, repeat),
       };
     });
     return { boards, tasks, goals };
+  }
+
+  // Keeps a task's progress only when the rules allow it; anything else falls back to not tracked.
+  function progressOf(t, done, repeat) {
+    const status = STATUSES.includes(t.status) && !repeat ? t.status : "";
+    if (status === "") return { status, done, blockedReason: "" };
+    return { status, done: status === "done", blockedReason: status === "blocked" ? text(t.blockedReason).slice(0, MAX_BLOCKED_REASON) : "" };
   }
 
   function createSync({ fetchFn, storage, onStatus, onUnauthorized, onConflict }) {
@@ -242,5 +271,5 @@ const QuadrantSync = (() => {
     };
   }
 
-  return { createSync, normalizeData, reminderDefaults, followQuadrant, recordSession, REPEATS, Unauthorized };
+  return { createSync, normalizeData, reminderDefaults, followQuadrant, recordSession, REPEATS, STATUSES, STATUS_LABELS, setStatus, setDone, Unauthorized };
 })();
