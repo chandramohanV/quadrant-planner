@@ -294,9 +294,9 @@ const QuadrantSync = (() => {
       fetchState,
       requestJson,
       schedulePush,
-      setBaseline: ({ rev: loadedRev, boards, tasks, goals }) => {
+      setBaseline: ({ rev: loadedRev, boards, tasks, goals, personas }) => {
         rev = loadedRev;
-        baseline = JSON.stringify({ boards, tasks, goals });
+        baseline = JSON.stringify({ boards, tasks, goals, personas });
         pending = null;
         clearTimeout(timer);
       },

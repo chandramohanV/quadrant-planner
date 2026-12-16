@@ -30,7 +30,7 @@ function daysLeftText(targetDate){
 }
 
 function goalOptionsHTML(selectedId){
-  const choices = S.goals.filter(g => !g.done || g.id === selectedId);
+  const choices = personaGoals().filter(g => !g.done || g.id === selectedId);
   return `<option value="">No goal</option>` + choices.map(g =>
     `<option value="${esc(g.id)}" ${g.id === selectedId ? "selected" : ""}>${esc(g.title)} (${esc(board(g.boardId)?.name ?? "")})</option>`).join("");
 }
@@ -64,16 +64,18 @@ function goalCardHTML(goal){
 // The tab row of the Goals view, in place of the matrix tabs: all goals, one tab per open goal, and New goal.
 function goalTabsHTML(){
   const openTasks = goal => goalTasks(goal).filter(t => !t.done).length;
-  const shown = S.goals.filter(g => !g.done || g.id === S.openGoal);
-  return `<button class="board goal ${S.openGoal ? "" : "on"}" data-goal-tab="">All goals <span class="n">${S.goals.length}</span></button>`
+  const goals = personaGoals();
+  const shown = goals.filter(g => !g.done || g.id === S.openGoal);
+  return `<button class="board goal ${S.openGoal ? "" : "on"}" data-goal-tab="">All goals <span class="n">${goals.length}</span></button>`
     + shown.map(g => `<button class="board goal ${g.id === S.openGoal ? "on" : ""}" data-goal-tab="${esc(g.id)}">🎯 <span class="gt">${esc(g.title)}</span> <span class="n">${openTasks(g)}</span></button>`).join("")
     + `<button class="board add" data-goal-new>+ New goal</button>`;
 }
 
 function renderGoalList(){
-  const active = S.goals.filter(g => !g.done), finished = S.goals.filter(g => g.done);
+  const goals = personaGoals();
+  const active = goals.filter(g => !g.done), finished = goals.filter(g => g.done);
   let h = `<div class="ghead2"><h2 class="gtitle">Goals</h2></div>`;
-  if (!S.goals.length) {
+  if (!goals.length) {
     h += `<div class="gempty"><p>Set a goal: something you want to learn or achieve. Break it into stages, add the tasks for each stage, and add practice that repeats every day or week.</p></div>`;
   } else {
     h += `<div class="ggrid">${active.map(goalCardHTML).join("")}</div>`;
@@ -145,7 +147,7 @@ function openGoalEditor(goal){
   const isNew = !goal;
   const g = goal ? {...goal} : {id: uid(), boardId: "", title: "", why: "", targetDate: "", done: false, created: Date.now(), stages: []};
   const matrixOptions = (isNew ? `<option value="${NEW_MATRIX}">A new matrix for this goal</option>` : "")
-    + S.boards.map(b => `<option value="${esc(b.id)}" ${b.id === g.boardId ? "selected" : ""}>${esc(b.name)}</option>`).join("");
+    + personaBoards().map(b => `<option value="${esc(b.id)}" ${b.id === g.boardId ? "selected" : ""}>${esc(b.name)}</option>`).join("");
   $("#sheet").innerHTML = `<h2>${isNew ? "New goal" : "Edit goal"}</h2>
     <div class="field"><label for="gTitle">Goal</label><input id="gTitle" value="${esc(g.title)}" placeholder="What do you want to learn or achieve?" autocomplete="off"></div>
     <div class="field"><label for="gWhy">Why it matters</label><textarea id="gWhy" placeholder="e.g. Talk with family on the trip in March">${esc(g.why)}</textarea></div>
@@ -162,7 +164,7 @@ function openGoalEditor(goal){
     Object.assign(g, {title, why: $("#gWhy").value.trim(), targetDate: $("#gTarget").value});
     const chosen = $("#gBoard").value;
     if (chosen === NEW_MATRIX){
-      const created = {id: uid(), name: title};
+      const created = {id: uid(), name: title, persona: S.persona};
       S.boards.push(created);
       g.boardId = created.id;
     } else if (chosen !== g.boardId){

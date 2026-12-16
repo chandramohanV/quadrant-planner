@@ -1,11 +1,13 @@
 // Offline cache for the app shell, plus reminder notifications. API calls always go to the network so tasks are never served stale.
-const CACHE = "quadrant-v8";
+const CACHE = "quadrant-v9";
 const ASSETS = ["./", "index.html", "theme.js", "sync.js", "goals.js", "app.js", "manifest.webmanifest", "icon.svg", "fonts/atkinson-hyperlegible-next-latin.woff2"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x))))); self.clients.claim(); });
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || new URL(e.request.url).pathname.startsWith("/api/")) return;
-  e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request)));
+  // Offline, every page address (/work, /personal/goals, …) opens the same cached app shell.
+  const offline = () => caches.match(e.request).then(hit => hit || (e.request.mode === "navigate" ? caches.match("./") : undefined));
+  e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; }).catch(offline));
 });
 
 function readPush(data) {
