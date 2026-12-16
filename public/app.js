@@ -553,7 +553,6 @@ async function openDeleted(){
 /* ---------- Personas: URLs, scope and the switch ---------- */
 const PERSONA_LABELS = {work:"Work", personal:"Personal"};
 /* ---------- Done log: finished tasks leave the quadrants and are listed here by day ---------- */
-const DAY_MS = 24 * 60 * 60 * 1000;
 const CLEAR_AFTER_DAYS = 30;
 const mondayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
 const doneTasksOf = boardIds => S.tasks.filter(t => t.done && boardIds.has(t.boardId));
