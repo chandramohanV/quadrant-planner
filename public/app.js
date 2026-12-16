@@ -13,7 +13,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 // A task with its quadrant's reminder defaults; the fields passed in win.
-const newTask = fields => ({id:uid(), notes:"", date:"", time:"", dur:30, done:false, created:Date.now(), goalId:"", stageId:"", repeat:"", streak:0, doneCount:0,
+const newTask = fields => ({id:uid(), notes:"", date:"", time:"", dur:30, done:false, created:Date.now(), goalId:"", stageId:"", repeat:"", streak:0, doneCount:0, status:"", blockedReason:"",
   ...QuadrantSync.reminderDefaults(fields.q), ...fields});
 // Reminders the owner never changed follow the task to its new quadrant.
 const moveTask = (t, q) => Object.assign(t, QuadrantSync.followQuadrant(t, q));
@@ -31,7 +31,36 @@ function toggleDone(t){
     toast(`Session ${t.doneCount} logged, 🔥 ${t.streak} in a row. Next: ${shortDate(t.date)}`, 3000);
     return;
   }
-  t.done = !t.done; render(); if (t.done) toast("Nice — done ✓");
+  Object.assign(t, QuadrantSync.setDone(t, !t.done)); render(); if (t.done) toast("Nice — done ✓");
+}
+// Progress is opt-in: a tracked task shows its status in place of the tick box.
+const STATUS_ICONS = {
+  todo:  `<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`,
+  doing: `<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 2.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg>`,
+  done:  `<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="currentColor"/><path d="M6 10.2l2.7 2.7L14 7.6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+};
+const statusFaceHTML = t => (t.status === "blocked" ? QuadrantSync.STATUS_LABELS.blocked : STATUS_ICONS[t.status]);
+// The control that finishes a task: a tick box, or for a tracked task a button that opens its progress menu.
+function checkHTML(t){
+  if (!t.status) return `<button class="check ${t.done?"on":""}" data-act="toggle" aria-label="Done"></button>`;
+  return `<button class="status s-${t.status}" data-act="status" aria-label="Progress: ${QuadrantSync.STATUS_LABELS[t.status]}">${statusFaceHTML(t)}</button>`;
+}
+// Why a task is blocked, under its title; the reason is user text, so it is escaped.
+const blockedLineHTML = t => (t.status === "blocked" && t.blockedReason ? `<div class="why">${esc(t.blockedReason)}</div>` : "");
+async function chooseStatus(t, status){
+  let reason = "";
+  if (status === "blocked"){
+    reason = await askText("Blocked because…", t.blockedReason, "Reason (optional)", true);
+    if (reason === null) return;
+  }
+  Object.assign(t, QuadrantSync.setStatus(t, status, reason));
+  render(); toast(`Progress: ${QuadrantSync.STATUS_LABELS[status]}`);
+}
+function statusMenu(anchor, t){
+  openMenu(anchor, QuadrantSync.STATUSES.map(status => ({
+    label: `${t.status === status ? "✓ " : ""}${QuadrantSync.STATUS_LABELS[status]}${status === "blocked" ? "…" : ""}`,
+    fn: () => chooseStatus(t, status),
+  })));
 }
 const shortDate = iso => (iso === today() ? "today" : new Date(iso+"T00:00").toLocaleDateString(undefined, {weekday:"short", month:"short", day:"numeric"}));
 function defaultState(){
@@ -525,9 +554,22 @@ function renderBoards(){
   h += `<button class="board add" id="addBoard">+ New matrix</button>`;
   $("#boards").innerHTML = h;
 }
+// Tasks in progress or blocked, above the quadrants so they're seen without hunting through them.
+function inflightHTML(tasks){
+  const flying = tasks.filter(t => t.status === "doing" || t.status === "blocked");
+  if (!flying.length) return "";
+  const count = status => flying.filter(t => t.status === status).length;
+  return `<div class="inflight"><div class="ihead"><b>In flight</b><span>In progress ${count("doing")} · Blocked ${count("blocked")}</span></div>
+    <div class="flights">${sortTasks(flying).map(flightChipHTML).join("")}</div></div>`;
+}
+function flightChipHTML(t){
+  const reason = t.blockedReason ? `<small class="freason">${esc(t.blockedReason)}</small>` : "";
+  return `<button class="flight" data-id="${esc(t.id)}" data-act="edit" style="--qc:${Q[t.q].c}"><span class="qnum">${t.q}</span>
+    <span class="status s-${t.status}">${statusFaceHTML(t)}</span><span class="ftext"><span class="ftitle">${esc(t.title)}</span>${reason}</span></button>`;
+}
 function renderMatrix(){
   const tasks = S.tasks.filter(t=>t.boardId===S.active);
-  let h = `<div class="axis"><i></i><span>Urgent</span><span>Not urgent</span></div>
+  let h = inflightHTML(tasks) + `<div class="axis"><i></i><span>Urgent</span><span>Not urgent</span></div>
   <div class="matrix-wrap"><div class="vaxis"><span>Important</span><span>Not important</span></div><div class="matrix">`;
   [1,2,3,4].forEach(q=>{
     const list = sortTasks(tasks.filter(t=>t.q===q));
@@ -543,8 +585,8 @@ function renderMatrix(){
 }
 function cardHTML(t){
   return `<div class="card ${t.done?"done":""}" draggable="true" data-id="${esc(t.id)}">
-    <button class="check ${t.done?"on":""}" data-act="toggle" aria-label="Done"></button>
-    <div class="cbody" data-act="edit"><div class="ct">${esc(t.title)}</div><div class="cmeta">${metaTags(t,false)}</div></div>
+    ${checkHTML(t)}
+    <div class="cbody" data-act="edit"><div class="ct">${esc(t.title)}${blockedLineHTML(t)}</div><div class="cmeta">${metaTags(t,false)}</div></div>
     <div class="cact">
       <a class="mini hide-m" href="${esc(gcalUrl(t))}" target="_blank" rel="noopener" title="Add to Google Calendar" style="text-decoration:none">📆</a>
       <button class="mini" data-act="menu" title="More">⋮</button>
@@ -575,8 +617,8 @@ function renderList(){
     <button class="btn" id="exportIcs" title="Download visible tasks as .ics">Export .ics</button>
   </div>`;
   const row = t => `<div class="row ${t.done?"done":""}" data-id="${esc(t.id)}" style="--qc:${Q[t.q].c}">
-      <button class="check ${t.done?"on":""}" data-act="toggle" aria-label="Done"></button>
-      <div class="ct" data-act="edit">${esc(t.title)}</div>
+      ${checkHTML(t)}
+      <div class="ct" data-act="edit">${esc(t.title)}${blockedLineHTML(t)}</div>
       <div class="rowside"><div class="cmeta">${metaTags(t,showBoard)}</div>
         <div style="display:flex;gap:8px;align-items:center">
           <div class="dots">${[1,2,3,4].map(n=>`<button class="dot ${t.q===n?"on":""}" style="background:${Q[n].c}" data-move="${n}" title="Move to Q${n} · ${Q[n].name}">${n}</button>`).join("")}</div>
@@ -632,6 +674,10 @@ function openEditor(t, presets = {}){
       </div>
       <div id="fRemindHint" aria-live="polite"></div>
     </div>
+    <div id="fProgressBox">
+      <div class="field"><label for="fProgress">Progress</label><select id="fProgress"><option value="">Not tracked</option>${QuadrantSync.STATUSES.map(s=>`<option value="${s}" ${t.status===s?"selected":""}>${QuadrantSync.STATUS_LABELS[s]}</option>`).join("")}</select></div>
+      <div class="field" id="fReasonField"><label for="fReason">Blocked because</label><input id="fReason" maxlength="200" value="${esc(t.blockedReason)}" placeholder="What is it waiting on?" autocomplete="off"></div>
+    </div>
     <div class="field"><label>Notes</label><textarea id="fNotes" placeholder="Details, links…">${esc(t.notes)}</textarea></div>
     <div class="btns">
       <a class="btn gcal" id="fGcal" href="#" target="_blank" rel="noopener" style="text-decoration:none">📆 Google Calendar</a>
@@ -684,14 +730,24 @@ function openEditor(t, presets = {}){
     if (goal && goal.boardId !== e.target.value){ t.goalId = ""; t.stageId = ""; $("#fGoal").value = ""; fillStages(); }
   };
   $("#fStage").onchange = e => { t.stageId = e.target.value; };
+  // A repeating task is practice, not progress, so repeat hides the Progress fields.
+  const refreshProgress = () => {
+    $("#fProgressBox").hidden = Boolean(t.repeat);
+    $("#fReasonField").hidden = $("#fProgress").value !== "blocked";
+  };
+  $("#fProgress").onchange = refreshProgress;
+  refreshProgress();
   $("#fRepeat").onchange = e => {
     t.repeat = e.target.value;
+    if (t.repeat) $("#fProgress").value = "";
+    refreshProgress();
     if (t.repeat && !$("#fDate").value){ $("#fDate").value = today(); refreshReminder(); }
   };
   const collect = () => {
     t.title=$("#fTitle").value.trim(); t.boardId=$("#fBoard").value; t.date=$("#fDate").value; t.time=$("#fTime").value;
     t.dur=Math.round(+$("#fDur").value)||30; t.notes=$("#fNotes").value.trim();
     if (t.repeat && !t.date) t.date = today();  // a repeating task always has a next session
+    Object.assign(t, QuadrantSync.setStatus(t, t.repeat ? "" : $("#fProgress").value, $("#fReason").value));
     return t;
   };
   const commit = () => {
@@ -718,11 +774,12 @@ function showUndo(msg, undo){
   $("#undo").onclick = ()=>{ undo(); tt.classList.remove("show"); };
   clearTimeout(toast._t); toast._t=setTimeout(()=>{tt.classList.remove("show"); tt.style.pointerEvents="none";},4000);
 }
-function askText(title, value, label){
+// Resolves to the trimmed text, or null on cancel (and on empty text unless allowEmpty).
+function askText(title, value, label, allowEmpty = false){
   return new Promise(res=>{
     $("#sheet").innerHTML = `<h2>${esc(title)}</h2><div class="field"><label>${esc(label||"Name")}</label><input id="aIn" value="${esc(value||"")}" autocomplete="off"></div><div class="btns"><button class="btn" id="aNo">Cancel</button><button class="btn primary" id="aOk">OK</button></div>`;
     const done = v => { closeSheet(); res(v); };
-    $("#aOk").onclick = () => done($("#aIn").value.trim() || null);
+    $("#aOk").onclick = () => done($("#aIn").value.trim() || (allowEmpty ? "" : null));
     $("#aNo").onclick = () => done(null);
     $("#aIn").onkeydown = e => { if (e.key==="Enter") $("#aOk").click(); };
     openSheet(); setTimeout(()=>{ const i=$("#aIn"); i.focus(); i.select(); }, 50);
@@ -758,13 +815,20 @@ function openMenu(anchor, items){
   m.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ closeMenu(); items[+b.dataset.i].fn?.(); });
 }
 function closeMenu(){ $("#menu").classList.remove("open"); }
-document.addEventListener("click", e=>{ if (!e.target.closest("#menu, [data-act=menu], #moreBtn, [data-board], [data-opens-menu]")) closeMenu(); });
+document.addEventListener("click", e=>{ if (!e.target.closest("#menu, [data-act=menu], [data-act=status], #moreBtn, [data-board], [data-opens-menu]")) closeMenu(); });
 
+// Tracking is opt-in per task, and never for a repeating one.
+function progressMenuItems(t){
+  if (t.status) return [{label:"Stop tracking", fn:()=>{ Object.assign(t, QuadrantSync.setStatus(t, "")); render(); toast("Progress no longer tracked"); }}];
+  if (t.repeat) return [];
+  return [{label:"Track progress", fn:()=>{ Object.assign(t, QuadrantSync.setStatus(t, t.done ? "done" : "todo")); render(); toast("Tracking progress"); }}];
+}
 function taskMenu(anchor, t){
   const moves = [1,2,3,4].filter(n=>n!==t.q).map(n=>({label:`Move to ${Q[n].name}`, color:Q[n].c, fn:()=>{moveTask(t, n); render(); toast(`Moved to ${Q[n].name}`);} }));
   const others = S.boards.filter(b=>b.id!==t.boardId).map(b=>({label:`Move to “${esc(b.name)}”`, fn:()=>{moveToBoard(t, b.id); render(); toast(`Moved to ${b.name}`);} }));
   openMenu(anchor, [
     {label:"✏️ Edit", fn:()=>openEditor(t)},
+    ...progressMenuItems(t),
     {label:"📆 Add to Google Calendar", href:gcalUrl(t)},
     {label:"⬇ Download .ics", fn:()=>downloadICS([t])},
     "-", ...moves, ...(others.length?["-",...others]:[]),
@@ -832,6 +896,7 @@ $("#main").addEventListener("click", e=>{
   if (mv){ moveTask(t, +mv.dataset.move); render(); return; }
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (act==="toggle") toggleDone(t);
+  else if (act==="status") statusMenu(e.target.closest("[data-act]"), t);
   else if (act==="edit") openEditor(t);
   else if (act==="gcal") openGcal(t);
   else if (act==="menu") taskMenu(e.target.closest("[data-act]"), t);

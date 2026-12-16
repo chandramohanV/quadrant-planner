@@ -84,8 +84,8 @@ function renderGoalList(){
 
 function goalTaskRowHTML(t){
   return `<div class="row ${t.done ? "done" : ""}" data-id="${esc(t.id)}" style="--qc:${Q[t.q].c}">
-    <button class="check ${t.done ? "on" : ""}" data-act="toggle" aria-label="Done"></button>
-    <div class="ct" data-act="edit">${esc(t.title)}</div>
+    ${checkHTML(t)}
+    <div class="ct" data-act="edit">${esc(t.title)}${blockedLineHTML(t)}</div>
     <div class="cmeta"><span class="tag qtag">${Q[t.q].name}</span>${metaTags(t, false, {showGoal: false})}</div>
   </div>`;
 }
