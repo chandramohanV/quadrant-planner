@@ -3,9 +3,10 @@ import { runTool } from "../../src/mcp/tools.js";
 import { defaultPersonas } from "../../src/personas/validate.js";
 
 export const TODAY = "2026-11-27";
+export const NOW = 1000;
 export const task = (over = {}) => ({ id: "t1", boardId: "b1", q: 2, title: "Plan roadmap", notes: "", date: "", time: "",
   dur: 30, done: false, created: 1, remindBy: [], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0,
-  doneCount: 0, status: "", blockedReason: "", ...over });
+  doneCount: 0, status: "", blockedReason: "", doneAt: 0, ...over });
 export const sampleState = () => ({
   boards: [{ id: "b1", name: "Personal", persona: "personal" }, { id: "b2", name: "Work", persona: "work" }],
   tasks: [
@@ -20,7 +21,7 @@ export const sampleState = () => ({
 });
 let counter = 0;
 export const call = (name, args = {}, state = sampleState()) =>
-  runTool(name, args, { state, today: TODAY, newId: () => `new${++counter}`, now: 1000, timeZone: "Europe/Amsterdam" });
+  runTool(name, args, { state, today: TODAY, newId: () => `new${++counter}`, now: NOW, timeZone: "Europe/Amsterdam" });
 export const ids = result => result.result.tasks.map(t => t.id);
 
 export const spanish = { id: "g1", boardId: "b1", title: "Learn Spanish", why: "Trip", targetDate: "2027-03-31", done: false, created: 1,

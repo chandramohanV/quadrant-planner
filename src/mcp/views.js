@@ -11,7 +11,7 @@ export function taskView(task, state, timeZone) {
   return {
     id: task.id, title: task.title, matrix, quadrant: task.q, quadrant_name: QUADRANT_NAMES[task.q],
     due_date: task.date, due_time: task.time, duration_minutes: task.dur, notes: task.notes, done: task.done,
-    progress: progressOf(task), blocked_reason: task.blockedReason ?? "",
+    progress: progressOf(task), blocked_reason: task.blockedReason ?? "", done_at: task.doneAt ? new Date(task.doneAt).toISOString() : "",
     remind_by: task.remindBy ?? [], remind_before: task.remindBefore ?? DEFAULT_REMIND_BEFORE, remind_at: task.remindAt ?? "",
     calendar_link: googleCalendarLink(task, matrix, timeZone),
     goal: goal?.title ?? "", stage: goal?.stages.find(s => s.id === task.stageId)?.title ?? "", repeat: task.repeat ?? "",

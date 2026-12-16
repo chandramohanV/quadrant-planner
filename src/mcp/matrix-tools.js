@@ -126,17 +126,17 @@ function addTask(args, { state, newId, now, today, timeZone }) {
   const task = requireRepeatDate({
     id: newId(), boardId: board.id, q,
     title: requireText(args.title, "title"), notes: typeof args.notes === "string" ? args.notes : "", date, time,
-    dur: args.duration_minutes === undefined ? DEFAULT_MINUTES : checkMinutes(args.duration_minutes), done: false, status: "", blockedReason: "",
+    dur: args.duration_minutes === undefined ? DEFAULT_MINUTES : checkMinutes(args.duration_minutes), done: false, status: "", blockedReason: "", doneAt: 0,
     created: now,
     ...applyReminderArgs(reminderDefaults(q), args),
     ...newTaskGoalFields(args, goal, stage),
   }, today);
-  const tracked = applyProgressArgs(task, args);
+  const tracked = applyProgressArgs(task, args, now);
   const next = { ...state, tasks: [...state.tasks, tracked] };
   return { state: next, result: taskView(tracked, next, timeZone) };
 }
 
-function updateTask(args, { state, today, timeZone }) {
+function updateTask(args, { state, today, now, timeZone }) {
   const current = findTask(state.tasks, args.id);
   let updated = args.quadrant === undefined ? { ...current } : followQuadrant(current, checkQuadrant(args.quadrant));
   if (args.title !== undefined) updated.title = requireText(args.title, "title");
@@ -147,7 +147,7 @@ function updateTask(args, { state, today, timeZone }) {
   if (args.notes !== undefined) updated.notes = String(args.notes);
   updated = applyRepeatArg(updated, args, today);
   if (updated.repeat) updated = stopTracking(updated);
-  updated = applyProgressArgs(updated, args);
+  updated = applyProgressArgs(updated, args, now);
   updated = { ...updated, ...applyReminderArgs(updated, args) };
   checkDeadline(updated.date, updated.time);
   requireRepeatHasDate(updated);
@@ -156,10 +156,10 @@ function updateTask(args, { state, today, timeZone }) {
 }
 
 // Ticking a repeating task records a practice session and moves it to its next date; it never becomes done.
-function completeTask(args, { state, today, timeZone }) {
+function completeTask(args, { state, today, now, timeZone }) {
   const current = findTask(state.tasks, args.id);
   const isDone = args.done ?? true;
-  const updated = current.repeat && isDone ? recordSession(current, today) : setDone(current, isDone);
+  const updated = current.repeat && isDone ? recordSession(current, today) : setDone(current, isDone, now);
   const next = replaceTask(state, updated);
   return { state: next, result: taskView(updated, next, timeZone) };
 }

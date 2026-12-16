@@ -70,18 +70,25 @@ const QuadrantSync = (() => {
   const isStatus = value => value === "" || STATUSES.includes(value);
 
   // Returns the task with a new status; "" stops tracking and leaves done as it was.
-  function setStatus(task, status, reason = "") {
+  // Callers that predate the done log pass no clock, so the browser falls back to the current time.
+  const doneAtFor = (task, done, now) => {
+    if (!done) return 0;
+    return task.done ? task.doneAt : now;
+  };
+
+  function setStatus(task, status, reason = "", now = Date.now()) {
     if (!isStatus(status)) throw new Error(`Unknown status "${status}"`);
     if (status !== "" && task.repeat) throw new Error("A repeating task can't have a status");
     const done = status === "" ? task.done : status === "done";
     const blockedReason = status === "blocked" ? reason.trim().slice(0, MAX_BLOCKED_REASON) : "";
-    return { ...task, status, done, blockedReason };
+    return { ...task, status, done, doneAt: doneAtFor(task, done, now), blockedReason };
   }
 
   // Ticking or unticking: a tracked task moves between Done and To do, an untracked one just flips done.
-  function setDone(task, done) {
-    if (task.status === "") return { ...task, done };
-    return { ...task, done, status: done ? "done" : "todo", blockedReason: "" };
+  function setDone(task, done, now = Date.now()) {
+    const doneAt = doneAtFor(task, done, now);
+    if (task.status === "") return { ...task, done, doneAt };
+    return { ...task, done, doneAt, status: done ? "done" : "todo", blockedReason: "" };
   }
 
   // Work and Personal, mirrored from src/personas/validate.js (test/sync.test.js checks they agree).
@@ -177,11 +184,15 @@ const QuadrantSync = (() => {
     return { boards, tasks, goals, personas: normalizePersonas(input.personas, boards) };
   }
 
+  // A done task keeps a valid completion time (0 = unknown); a task that is not done has none.
+  const doneAtOf = (t, done) => (done && Number.isInteger(t.doneAt) && t.doneAt > 0 ? t.doneAt : 0);
+
   // Keeps a task's progress only when the rules allow it; anything else falls back to not tracked.
   function progressOf(t, done, repeat) {
     const status = STATUSES.includes(t.status) && !repeat ? t.status : "";
-    if (status === "") return { status, done, blockedReason: "" };
-    return { status, done: status === "done", blockedReason: status === "blocked" ? text(t.blockedReason).slice(0, MAX_BLOCKED_REASON) : "" };
+    if (status === "") return { status, done, blockedReason: "", doneAt: doneAtOf(t, done) };
+    return { status, done: status === "done", blockedReason: status === "blocked" ? text(t.blockedReason).slice(0, MAX_BLOCKED_REASON) : "",
+      doneAt: doneAtOf(t, status === "done") };
   }
 
   function createSync({ fetchFn, storage, onStatus, onUnauthorized, onConflict }) {

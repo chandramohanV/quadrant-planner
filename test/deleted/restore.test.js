@@ -113,6 +113,7 @@ test("a task deleted before progress existed comes back not tracked and passes v
   const { entry, after } = deleteWith(s => ({ ...s, tasks: without(s.tasks, "t2") }));
   delete entry.payload.task.status;
   delete entry.payload.task.blockedReason;
+  delete entry.payload.task.doneAt;
   const { state } = restored(after, entry);
   assert.deepEqual(state.tasks[1], planner().tasks[1]);
   assert.equal(validateState(state).ok, true);

@@ -34,7 +34,7 @@ test("restoring a task saves it and returns the new state", async () => {
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.rev, 4);
-  assert.deepEqual(body.tasks, [{ ...task, status: "", blockedReason: "" }]); // the stored task predates progress
+  assert.deepEqual(body.tasks, [{ ...task, status: "", blockedReason: "", doneAt: 0 }]); // the stored task predates progress
   assert.equal(body.note, "");
   assert.equal(db.batches.length, 1);
   assert.ok(db.batches[0].some(s => /^DELETE FROM deleted_items/.test(s.sql) && s.args[0] === "d1"), "the entry is dropped");

@@ -25,6 +25,10 @@ export function validateState(body) {
   if (Array.isArray(body.tasks) && body.tasks.some(t => isPlainObject(t) && !Object.hasOwn(t, "status"))) {
     return { ok: false, error: OUT_OF_DATE_APP };
   }
+  // Nor do they send doneAt; saving their copy would erase when every task was completed.
+  if (Array.isArray(body.tasks) && body.tasks.some(t => isPlainObject(t) && !Object.hasOwn(t, "doneAt"))) {
+    return { ok: false, error: OUT_OF_DATE_APP };
+  }
   // Nor do they know personas; their boards would all fall back to Personal and the reminder windows would be lost.
   if (!Array.isArray(body.personas)) return { ok: false, error: OUT_OF_DATE_APP };
   if (Array.isArray(body.boards) && body.boards.some(b => isPlainObject(b) && !Object.hasOwn(b, "persona"))) {

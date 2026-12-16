@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runTool } from "../../src/mcp/tools.js";
 import { personasProblem } from "../../src/personas/validate.js";
-import { TODAY, task, sampleState, call, ids } from "../helpers/tool-state.js";
+import { TODAY, NOW, task, sampleState, call, ids } from "../helpers/tool-state.js";
 
 test("list_matrices counts open and done", () => {
   const { result } = call("list_matrices");
@@ -23,7 +23,7 @@ test("list_tasks output uses friendly names", () => {
   const { calendar_link: link, ...rest } = t3;
   assert.match(link, /^https:\/\/calendar\.google\.com\//);
   assert.deepEqual(rest, { id: "t3", title: "Call bank", matrix: "Work", quadrant: 1, quadrant_name: "Do first",
-    due_date: TODAY, due_time: "09:00", duration_minutes: 30, notes: "", done: false, remind_by: [], remind_before: 60, remind_at: "", goal: "", stage: "", repeat: "", progress: "not_tracked", blocked_reason: "" });
+    due_date: TODAY, due_time: "09:00", duration_minutes: 30, notes: "", done: false, remind_by: [], remind_before: 60, remind_at: "", goal: "", stage: "", repeat: "", progress: "not_tracked", blocked_reason: "", done_at: "" });
 });
 
 test("list_tasks filters by matrix name, quadrant and status", () => {
@@ -49,7 +49,7 @@ test("add_task uses defaults", () => {
   assert.equal(ok, true);
   const added = state.tasks.at(-1);
   assert.deepEqual(added, { id: added.id, boardId: "b1", q: 1, title: "Write report", notes: "", date: "", time: "",
-    dur: 30, done: false, created: 1000, remindBy: ["phone", "email"], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0, status: "", blockedReason: "" });
+    dur: 30, done: false, created: 1000, remindBy: ["phone", "email"], remindBefore: 60, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0, status: "", blockedReason: "", doneAt: 0 });
   assert.equal(result.id, added.id);
   assert.equal(result.matrix, "Personal");
 });
@@ -58,7 +58,7 @@ test("add_task stores a deadline and options", () => {
   const { state } = call("add_task", { title: "Send invoice", matrix: "Work", quadrant: 2, due_date: "2026-11-28",
     due_time: "17:00", duration_minutes: 45, notes: "PDF" });
   assert.deepEqual(state.tasks.at(-1), { id: state.tasks.at(-1).id, boardId: "b2", q: 2, title: "Send invoice",
-    notes: "PDF", date: "2026-11-28", time: "17:00", dur: 45, done: false, created: 1000, remindBy: ["email"], remindBefore: 1440, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0, status: "", blockedReason: "" });
+    notes: "PDF", date: "2026-11-28", time: "17:00", dur: 45, done: false, created: 1000, remindBy: ["email"], remindBefore: 1440, remindAt: "", goalId: "", stageId: "", repeat: "", streak: 0, doneCount: 0, status: "", blockedReason: "", doneAt: 0 });
 });
 
 test("add_task ids are safe base-36", () => {
@@ -310,4 +310,26 @@ test("renaming a matrix keeps the default matrix", () => {
   start.personas = start.personas.map(p => (p.id === "work" ? { ...p, defaultBoardId: "b2" } : p));
   const { state } = call("rename_matrix", { matrix: "Work", name: "Job" }, start);
   assert.equal(state.personas.find(p => p.id === "work").defaultBoardId, "b2");
+});
+
+/* ---------- done_at ---------- */
+
+test("complete_task records when the task was done and reopening clears it", () => {
+  const done = call("complete_task", { id: "t1" });
+  assert.equal(done.result.done_at, new Date(NOW).toISOString());
+  assert.equal(done.state.tasks.find(t => t.id === "t1").doneAt, NOW);
+  const reopened = call("complete_task", { id: "t1", done: false }, done.state);
+  assert.equal(reopened.result.done_at, "");
+  assert.equal(reopened.state.tasks.find(t => t.id === "t1").doneAt, 0);
+});
+
+test("update_task with progress done records the time", () => {
+  const { result } = call("update_task", { id: "t1", progress: "done" });
+  assert.equal(result.done_at, new Date(NOW).toISOString());
+});
+
+test("recording a session on a repeating task leaves doneAt 0", () => {
+  const state = sampleState();
+  state.tasks[0] = { ...state.tasks[0], repeat: "daily", date: TODAY };
+  assert.equal(call("complete_task", { id: "t1" }, state).state.tasks[0].doneAt, 0);
 });

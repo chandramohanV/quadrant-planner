@@ -73,3 +73,33 @@ test("withStatusDefaults fills a task saved before progress existed", () => {
   assert.deepEqual(withStatusDefaults(old), untracked);
   assert.deepEqual(withStatusDefaults(tracked("doing")), tracked("doing"));
 });
+
+test("setDone stamps the time it was completed and clears it on reopening", () => {
+  assert.equal(setDone(untracked, true, 1000).doneAt, 1000);
+  assert.equal(setDone(tracked("todo"), true, 1000).doneAt, 1000);
+  assert.equal(setDone(task({ done: true, doneAt: 1000 }), false, 2000).doneAt, 0);
+  assert.equal(setDone(tracked("done", { doneAt: 1000 }), false, 2000).doneAt, 0);
+});
+
+test("setDone on a task that is already done keeps its time", () => {
+  assert.equal(setDone(task({ done: true, doneAt: 1000 }), true, 3000).doneAt, 1000);
+});
+
+test("setStatus to done stamps the time, leaving done clears it", () => {
+  assert.equal(setStatus(untracked, "done", "", 5000).doneAt, 5000);
+  assert.equal(setStatus(tracked("done", { doneAt: 5000 }), "doing", "", 6000).doneAt, 0);
+  assert.equal(setStatus(tracked("done", { doneAt: 5000 }), "done", "", 6000).doneAt, 5000);
+  assert.equal(setStatus(tracked("done", { doneAt: 5000 }), "", "", 6000).doneAt, 5000);
+});
+
+test("statusProblem refuses a doneAt that is negative, fractional or on a task that is not done", () => {
+  assert.match(statusProblem(task({ doneAt: -1 })), /doneAt/);
+  assert.match(statusProblem(task({ done: true, doneAt: 1.5 })), /doneAt/);
+  assert.match(statusProblem(task({ done: false, doneAt: 5 })), /doneAt/);
+  assert.equal(statusProblem(task({ done: true, doneAt: 5 })), null);
+  assert.equal(statusProblem(task({ done: true, doneAt: 0 })), null);
+});
+
+test("withStatusDefaults gives older tasks doneAt 0", () => {
+  assert.equal(withStatusDefaults({ id: "t" }).doneAt, 0);
+});

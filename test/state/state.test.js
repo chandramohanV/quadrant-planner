@@ -7,7 +7,7 @@ import { reminderDefaults, followQuadrant } from "../../src/matrix/quadrants.js"
 import { createFakeD1 } from "../helpers/fake-d1.js";
 
 const validTask = (over = {}) => ({ id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "2026-11-27",
-  time: "09:00", dur: 30, done: false, created: 1764000000000, status: "", ...over });
+  time: "09:00", dur: 30, done: false, created: 1764000000000, status: "", doneAt: 0, ...over });
 const validBoard = (over = {}) => ({ id: "b1", name: "Personal", persona: "personal", ...over });
 const validState = (over = {}) => ({ boards: [validBoard()], tasks: [validTask()], goals: [], personas: defaultPersonas(), ...over });
 
@@ -74,7 +74,7 @@ test("saveState replaces all rows in one batch and bumps the revision", async ()
   const inserts = rest.slice(5);
   assert.equal(inserts.length, 5);
   assert.deepEqual(inserts[1].args, ["b2", "W", "personal", 1]);
-  assert.deepEqual(inserts[4].args, ["t1", "b1", 2, "Plan", "", "2026-11-27", "09:00", 30, 0, 1764000000000, 0, "", 60, "", "", "", "", 0, 0, "", ""]);
+  assert.deepEqual(inserts[4].args, ["t1", "b1", 2, "Plan", "", "2026-11-27", "09:00", 30, 0, 1764000000000, 0, "", 60, "", "", "", "", 0, 0, "", "", 0]);
 });
 
 test("saveState refuses a stale revision and writes nothing", async () => {
@@ -228,7 +228,7 @@ test("saveState replaces goals and stages in the same batch", async () => {
   const stageArgs = db.batches[0].filter(s => /INSERT INTO stages/.test(s.sql)).map(s => s.args);
   assert.deepEqual(stageArgs, [["s1", "g1", "Basics", 0], ["s2", "g1", "Conversation", 1]]);
   const taskInsert = db.batches[0].find(s => /INSERT INTO tasks/.test(s.sql));
-  assert.deepEqual(taskInsert.args.slice(-7, -2), ["g1", "s1", "", 0, 0]);
+  assert.deepEqual(taskInsert.args.slice(-8, -3), ["g1", "s1", "", 0, 0]);
 });
 
 test("a task without status is refused so an out-of-date app can't wipe progress", () => {
@@ -236,6 +236,36 @@ test("a task without status is refused so an out-of-date app can't wipe progress
   const result = validateState(validState({ tasks: [old] }));
   assert.equal(result.ok, false);
   assert.match(result.error, /out of date/);
+});
+
+test("a task without doneAt is refused so an out-of-date app can't wipe completion times", () => {
+  const { doneAt, ...old } = validTask();
+  const result = validateState(validState({ tasks: [old] }));
+  assert.equal(result.ok, false);
+  assert.match(result.error, /out of date/);
+});
+
+test("validateState refuses a negative or fractional doneAt and a not-done task that has one", () => {
+  for (const bad of [{ doneAt: -1 }, { doneAt: 1.5 }, { done: false, doneAt: 5 }]) {
+    assert.equal(validateState(validState({ tasks: [validTask(bad)] })).ok, false, JSON.stringify(bad));
+  }
+  assert.equal(validateState(validState({ tasks: [validTask({ done: true, doneAt: 5 })] })).ok, true);
+  assert.equal(validateState(validState({ tasks: [validTask({ done: true, doneAt: 0 })] })).ok, true);
+});
+
+test("saveState and loadState keep when a task was done", async () => {
+  const db = createFakeD1({ rev: 0 });
+  const { state } = validateState(validState({ tasks: [validTask({ done: true, doneAt: 1764000005000 })] }));
+  await saveState(db, state, 0);
+  const insertTask = db.batches[0].at(-1);
+  assert.match(insertTask.sql, /done_at/);
+  assert.ok(insertTask.args.includes(1764000005000));
+  const loaded = await loadState(createFakeD1({ boards: [{ id: "b1", name: "P", position: 0 }],
+    tasks: [{ id: "t1", board_id: "b1", q: 2, title: "A", notes: "", date: "", time: "", dur: 30, done: 1, created: 1, position: 0, done_at: 99 }] }));
+  assert.equal(loaded.tasks[0].doneAt, 99);
+  const old = await loadState(createFakeD1({ boards: [{ id: "b1", name: "P", position: 0 }],
+    tasks: [{ id: "t1", board_id: "b1", q: 2, title: "A", notes: "", date: "", time: "", dur: 30, done: 1, created: 1, position: 0 }] }));
+  assert.equal(old.tasks[0].doneAt, 0);
 });
 
 test("validateState refuses a status that disagrees with done, and keeps a valid one", () => {
@@ -251,7 +281,7 @@ test("saveState and loadState keep status and blocked reason", async () => {
   await saveState(db, state, 0);
   const insertTask = db.batches[0].at(-1);
   assert.match(insertTask.sql, /status, blocked_reason/);
-  assert.deepEqual(insertTask.args.slice(-2), ["blocked", "Why"]);
+  assert.deepEqual(insertTask.args.slice(-3), ["blocked", "Why", 0]);
   const loaded = await loadState(createFakeD1({ boards: [{ id: "b1", name: "P", position: 0 }],
     tasks: [{ id: "t1", board_id: "b1", q: 2, title: "A", notes: "", date: "", time: "", dur: 30, done: 0, created: 1, position: 0 }] }));
   assert.deepEqual([loaded.tasks[0].status, loaded.tasks[0].blockedReason], ["", ""]);

@@ -6,7 +6,7 @@ import { defaultPersonas } from "../../src/personas/validate.js";
 const baseState = () => ({
   rev: 4,
   boards: [{ id: "b1", name: "Personal", persona: "personal" }],
-  tasks: [{ id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: false, created: 1, status: "" }],
+  tasks: [{ id: "t1", boardId: "b1", q: 2, title: "Plan", notes: "", date: "", time: "", dur: 30, done: false, created: 1, status: "", doneAt: 0 }],
   goals: [],
   personas: defaultPersonas(),
 });
@@ -113,7 +113,7 @@ test("tools/call write saves with the loaded revision", async () => {
 });
 
 test("write retries on conflict and keeps the other edit", async () => {
-  const appEdit = { id: "app1", boardId: "b1", q: 1, title: "Added in app", notes: "", date: "", time: "", dur: 30, done: false, created: 2, status: "" };
+  const appEdit = { id: "app1", boardId: "b1", q: 1, title: "Added in app", notes: "", date: "", time: "", dur: 30, done: false, created: 2, status: "", doneAt: 0 };
   const store = memoryStore(baseState(), {
     beforeSave: (data, attempt) => (attempt === 1 ? { ...data, rev: data.rev + 1, tasks: [...data.tasks, appEdit] } : data),
   });
