@@ -110,3 +110,20 @@ test("reminders carry the Google Calendar link for the deadline", () => {
   const [withoutDeadline] = due(stateWith(task({ date: "", time: "", remindAt: "2026-11-28T08:30" })), at("2026-11-28T07:35:00Z"));
   assert.equal(withoutDeadline.calendarLink, "");
 });
+
+const windowedState = (persona, ...tasks) => ({
+  boards: [{ id: "b1", name: "Work", persona }], tasks,
+  personas: [{ id: "work", remindFrom: "08:30", remindTo: "18:30", remindDays: [1, 2, 3, 4, 5], defaultBoardId: "" },
+    { id: "personal", remindFrom: "", remindTo: "", remindDays: [0, 1, 2, 3, 4, 5, 6], defaultBoardId: "" }],
+});
+const lateTask = task({ date: "2026-11-25", time: "22:00", remindBefore: 0 });
+
+test("a Work reminder due outside the window waits for the next opening", () => {
+  const state = windowedState("work", lateTask);
+  assert.deepEqual(due(state, at("2026-11-25T21:05:00Z")), []);
+  assert.equal(due(state, at("2026-11-26T07:31:00Z")).length, 1);
+});
+
+test("a Personal reminder has no window", () => {
+  assert.equal(due(windowedState("personal", lateTask), at("2026-11-25T21:05:00Z")).length, 1);
+});

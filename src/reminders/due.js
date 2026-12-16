@@ -3,6 +3,7 @@
 import { QUADRANT_NAMES } from "../matrix/quadrants.js";
 import { googleCalendarLink } from "../matrix/calendar.js";
 import { todayIn, addDays } from "../shared/dates.js";
+import { nextOpenMoment } from "../personas/window.js";
 
 const DATE_ONLY_TIME = "09:00";
 const MINUTE_MS = 60 * 1000;
@@ -62,14 +63,23 @@ function scheduleOf(task, timeZone) {
   };
 }
 
+// A reminder outside its persona's window waits for the next opening, and gets a fresh catch-up period from there.
+function withinWindow(schedule, personaId, personas = [], timeZone) {
+  const persona = personas.find(p => p.id === personaId);
+  if (!schedule || !persona) return schedule;
+  const fireAt = nextOpenMoment(persona, schedule.fireAt, timeZone);
+  return { ...schedule, fireAt, lastChance: Math.max(schedule.lastChance, fireAt + CATCH_UP_MS) };
+}
+
 export const sentKey = (taskId, channel, dueKey) => `${taskId}|${channel}|${dueKey}`;
 
 export function dueReminders(state, sentKeys, now, timeZone) {
   const boardNames = new Map(state.boards.map(b => [b.id, b.name]));
+  const personaOfBoard = new Map(state.boards.map(b => [b.id, b.persona]));
   const reminders = [];
   for (const task of state.tasks) {
     if (task.done || !task.remindBy?.length) continue;
-    const schedule = scheduleOf(task, timeZone);
+    const schedule = withinWindow(scheduleOf(task, timeZone), personaOfBoard.get(task.boardId), state.personas, timeZone);
     if (!schedule || now < schedule.fireAt || now > schedule.lastChance) continue;
     const matrixName = boardNames.get(task.boardId) ?? "";
     const message = { ...reminderText(task, matrixName, now, timeZone), calendarLink: googleCalendarLink(task, matrixName, timeZone) };
