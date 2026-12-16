@@ -13,7 +13,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 // A task with its quadrant's reminder defaults; the fields passed in win.
-const newTask = fields => ({id:uid(), notes:"", date:"", time:"", dur:30, done:false, created:Date.now(), goalId:"", stageId:"", repeat:"", streak:0, doneCount:0, status:"", blockedReason:"",
+const newTask = fields => ({id:uid(), notes:"", date:"", time:"", dur:30, done:false, doneAt:0, created:Date.now(), goalId:"", stageId:"", repeat:"", streak:0, doneCount:0, status:"", blockedReason:"",
   ...QuadrantSync.reminderDefaults(fields.q), ...fields});
 // Reminders the owner never changed follow the task to its new quadrant.
 const moveTask = (t, q) => Object.assign(t, QuadrantSync.followQuadrant(t, q));
@@ -31,7 +31,32 @@ function toggleDone(t){
     toast(`Session ${t.doneCount} logged, 🔥 ${t.streak} in a row. Next: ${shortDate(t.date)}`, 3000);
     return;
   }
-  Object.assign(t, QuadrantSync.setDone(t, !t.done)); render(); if (t.done) toast("Nice — done ✓");
+  const wasDone = t.done;
+  Object.assign(t, QuadrantSync.setDone(t, !t.done, Date.now()));
+  afterDoneChange(t, wasDone);
+}
+// A task just finished stays on its card for a few seconds so a mis-tick can be undone, then leaves the quadrant.
+const LEAVE_DELAY_MS = 5000;
+const leaving = new Map();  // task id -> timer; in memory only, so a reload simply drops finished tasks
+const isInMatrix = t => !t.done || leaving.has(t.id);
+function stopLeaving(id){ clearTimeout(leaving.get(id)); leaving.delete(id); }
+function startLeaving(id){
+  stopLeaving(id);
+  leaving.set(id, setTimeout(() => { leaving.delete(id); render(); }, LEAVE_DELAY_MS));
+}
+function reopenTask(t){
+  stopLeaving(t.id);
+  Object.assign(t, QuadrantSync.setDone(t, false, Date.now()));
+  render();
+}
+function afterDoneChange(t, wasDone){
+  if (t.done && !wasDone){
+    startLeaving(t.id); render();
+    showUndo("Done", () => reopenTask(task(t.id)));
+    return;
+  }
+  if (!t.done) stopLeaving(t.id);
+  render();
 }
 // Progress is opt-in: a tracked task shows its status in place of the tick box.
 const STATUS_ICONS = {
@@ -53,8 +78,10 @@ async function chooseStatus(t, status){
     reason = await askText("Blocked because…", t.blockedReason, "Reason (optional)", true);
     if (reason === null) return;
   }
-  Object.assign(t, QuadrantSync.setStatus(t, status, reason));
-  render(); toast(`Progress: ${QuadrantSync.STATUS_LABELS[status]}`);
+  const wasDone = t.done;
+  Object.assign(t, QuadrantSync.setStatus(t, status, reason, Date.now()));
+  afterDoneChange(t, wasDone);
+  if (!t.done || wasDone) toast(`Progress: ${QuadrantSync.STATUS_LABELS[status]}`);
 }
 function statusMenu(anchor, t){
   openMenu(anchor, QuadrantSync.STATUSES.map(status => ({
@@ -524,6 +551,73 @@ async function openDeleted(){
 
 /* ---------- Personas: URLs, scope and the switch ---------- */
 const PERSONA_LABELS = {work:"Work", personal:"Personal"};
+/* ---------- Done log: finished tasks leave the quadrants and are listed here by day ---------- */
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CLEAR_AFTER_DAYS = 30;
+const mondayStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+const doneTasksOf = boardIds => S.tasks.filter(t => t.done && boardIds.has(t.boardId));
+function renderDoneButton(){
+  const button = $("#doneLog"), b = board(S.active);
+  const done = b && S.view === "matrix" ? doneTasksOf(new Set([b.id])) : [];
+  button.hidden = !done.length;
+  if (!done.length) return;
+  const week = done.filter(t => t.doneAt >= mondayStart()).length;
+  button.textContent = week ? `Done this week: ${week} · ${b.name}` : `Done log · ${b.name}`;
+}
+const clockTime = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+function doneDayLabel(ms){
+  if (!ms) return "Earlier";
+  const day = new Date(ms); day.setHours(0, 0, 0, 0);
+  const daysAgo = Math.round((new Date().setHours(0, 0, 0, 0) - day.getTime()) / DAY_MS);
+  if (daysAgo <= 0) return "Today";
+  if (daysAgo === 1) return "Yesterday";
+  return day.toLocaleDateString("en-GB", {weekday:"short", day:"numeric", month:"short"});
+}
+// Newest first; tasks with an unknown completion time (doneAt 0) come last under "Earlier".
+function groupByDoneDay(tasks){
+  const groups = new Map();
+  tasks.slice().sort((a, b) => b.doneAt - a.doneAt).forEach(t => {
+    const label = doneDayLabel(t.doneAt);
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(t);
+  });
+  return [...groups];
+}
+function doneRowHTML(t, showMatrix){
+  const where = showMatrix ? `<span class="tag">${esc(board(t.boardId)?.name ?? "")}</span>` : "";
+  const time = t.doneAt ? `<span class="dtime">${clockTime(t.doneAt)}</span>` : "";
+  return `<li class="donerow" data-id="${esc(t.id)}"><span class="qnum" style="background:${Q[t.q].c}">${t.q}</span>
+    <span class="grow dtitle">${esc(t.title)} ${where}</span>${time}<button class="btn" data-reopen>Reopen</button></li>`;
+}
+function openDoneLog(scope = "this"){
+  const current = board(S.active); if (!current) return;
+  const ids = scope === "all" ? personaBoardIds() : new Set([current.id]);
+  const tasks = doneTasksOf(ids);
+  const groups = groupByDoneDay(tasks).map(([label, list]) =>
+    `<h3 class="dday">${esc(label)}</h3><ul class="plainlist">${list.map(t => doneRowHTML(t, scope === "all")).join("")}</ul>`).join("");
+  $("#sheet").innerHTML = `<h2>Done · ${esc(current.name)}</h2>
+    <div class="field"><select id="dScope" aria-label="Scope"><option value="this">${esc(current.name)}</option><option value="all">All ${PERSONA_LABELS[S.persona]} matrices</option></select></div>
+    ${tasks.length ? groups : `<p class="dempty">Nothing finished yet</p>`}
+    <div class="btns"><button class="btn" id="dClear">Clear done older than ${CLEAR_AFTER_DAYS} days</button></div>`;
+  $("#dScope").value = scope;
+  $("#dScope").onchange = e => openDoneLog(e.target.value);
+  $("#dClear").onclick = () => clearOldDone(ids);
+  $("#sheet").querySelectorAll("[data-reopen]").forEach(btn => btn.onclick = () => {
+    reopenTask(task(btn.closest("[data-id]").dataset.id));
+    openDoneLog(scope); toast("Reopened");
+  });
+  $("#scrim").classList.add("side");
+  openSheet();
+}
+async function clearOldDone(boardIds){
+  const cutoff = Date.now() - CLEAR_AFTER_DAYS * DAY_MS;
+  const old = doneTasksOf(boardIds).filter(t => t.doneAt < cutoff);  // doneAt 0 (unknown) counts as old
+  if (!old.length){ toast(`Nothing done more than ${CLEAR_AFTER_DAYS} days ago`); return; }
+  if (!await askConfirm("Clear old done tasks", `Remove ${old.length} task${old.length === 1 ? "" : "s"} done more than ${CLEAR_AFTER_DAYS} days ago? ${RESTORE_HINT}`, "Clear")) return;
+  const gone = new Set(old);
+  S.tasks = S.tasks.filter(t => !gone.has(t));
+  render(); toast(`Cleared ${old.length}`);
+}
 const VIEW_SEGMENTS = {matrix:"", goals:"goals", list:"tasks"};
 const pathFor = (persona, view) => `/${persona}${VIEW_SEGMENTS[view] ? "/" + VIEW_SEGMENTS[view] : ""}`;
 // "/work/goals" → {persona:"work", view:"goals"}; anything that isn't an app path → null.
@@ -580,6 +674,7 @@ function renderOtherPersona(){
   button.dataset.persona = other;
   button.textContent = `${PERSONA_LABELS[other]}: ${ids.size} ${ids.size === 1 ? "matrix" : "matrices"} · ${open.length} open${due ? ` · ${due} due today` : ""}`;
 }
+$("#doneLog").onclick = () => openDoneLog();
 document.querySelectorAll("[data-persona]").forEach(b => b.addEventListener("click", () => navigate(b.dataset.persona, S.view)));
 async function addMatrix(){
   const name = await askText("New matrix", "", "Name (e.g. Side project, Home, Team)");
@@ -642,7 +737,7 @@ function renderMatrix(){
     $("#main").innerHTML = `<div class="gempty"><p>No ${PERSONA_LABELS[S.persona]} matrices yet.</p><div class="btns"><button class="btn primary" id="emptyAdd">+ New matrix</button></div></div>`;
     return;
   }
-  const tasks = S.tasks.filter(t=>t.boardId===S.active);
+  const tasks = S.tasks.filter(t=>t.boardId===S.active && isInMatrix(t));
   let h = inflightHTML(tasks) + `<div class="axis"><i></i><span>Urgent</span><span>Not urgent</span></div>
   <div class="matrix-wrap"><div class="vaxis"><span>Important</span><span>Not important</span></div><div class="matrix">`;
   [1,2,3,4].forEach(q=>{
@@ -713,7 +808,7 @@ function render(){
   $("#vGoals").classList.toggle("on", S.view==="goals");
   resolveActive();
   if (S.listBoard!=="all" && !personaBoardIds().has(S.listBoard)) S.listBoard = "all";
-  renderPersonaSwitch(); renderOtherPersona();
+  renderPersonaSwitch(); renderOtherPersona(); renderDoneButton();
   renderBoards();
   const views = {matrix: renderMatrix, list: renderList, goals: renderGoals};
   (views[S.view] ?? renderMatrix)();
@@ -822,7 +917,7 @@ function openEditor(t, presets = {}){
     t.title=$("#fTitle").value.trim(); t.boardId=$("#fBoard").value; t.date=$("#fDate").value; t.time=$("#fTime").value;
     t.dur=Math.round(+$("#fDur").value)||30; t.notes=$("#fNotes").value.trim();
     if (t.repeat && !t.date) t.date = today();  // a repeating task always has a next session
-    Object.assign(t, QuadrantSync.setStatus(t, t.repeat ? "" : $("#fProgress").value, $("#fReason").value));
+    Object.assign(t, QuadrantSync.setStatus(t, t.repeat ? "" : $("#fProgress").value, $("#fReason").value, Date.now()));
     return t;
   };
   const commit = () => {
@@ -875,7 +970,7 @@ function openSheet(){
   sheet.querySelector(".sheet-close").onclick = closeSheet;
   $("#scrim").classList.add("open");
 }
-function closeSheet(){ $("#scrim").classList.remove("open"); }
+function closeSheet(){ $("#scrim").classList.remove("open", "side"); }
 $("#scrim").addEventListener("mousedown", e=>{ if (e.target.id==="scrim") closeSheet(); });
 document.addEventListener("keydown", e=>{ if (e.key==="Escape"){ closeSheet(); closeMenu(); } });
 
@@ -894,9 +989,9 @@ document.addEventListener("click", e=>{ if (!e.target.closest("#menu, [data-act=
 
 // Tracking is opt-in per task, and never for a repeating one.
 function progressMenuItems(t){
-  if (t.status) return [{label:"Stop tracking", fn:()=>{ Object.assign(t, QuadrantSync.setStatus(t, "")); render(); toast("Progress no longer tracked"); }}];
+  if (t.status) return [{label:"Stop tracking", fn:()=>{ Object.assign(t, QuadrantSync.setStatus(t, "", "", Date.now())); render(); toast("Progress no longer tracked"); }}];
   if (t.repeat) return [];
-  return [{label:"Track progress", fn:()=>{ Object.assign(t, QuadrantSync.setStatus(t, t.done ? "done" : "todo")); render(); toast("Tracking progress"); }}];
+  return [{label:"Track progress", fn:()=>{ Object.assign(t, QuadrantSync.setStatus(t, t.done ? "done" : "todo", "", Date.now())); render(); toast("Tracking progress"); }}];
 }
 function taskMenu(anchor, t){
   const moves = [1,2,3,4].filter(n=>n!==t.q).map(n=>({label:`Move to ${Q[n].name}`, color:Q[n].c, fn:()=>{moveTask(t, n); render(); toast(`Moved to ${Q[n].name}`);} }));
@@ -913,7 +1008,7 @@ function taskMenu(anchor, t){
 function boardMenu(anchor, b){
   openMenu(anchor, [
     {label:"Rename", fn:async()=>{ const n=await askText("Rename matrix", b.name); if (n){ b.name=n; render(); } }},
-    {label:"Duplicate (open tasks)", fn:()=>{ const nb={id:uid(),name:b.name+" copy",persona:b.persona}; S.boards.push(nb); S.tasks.filter(t=>t.boardId===b.id&&!t.done).forEach(t=>S.tasks.push({...t,id:uid(),boardId:nb.id,goalId:"",stageId:""})); S.active=nb.id; render(); }},
+    {label:"Duplicate (open tasks)", fn:()=>{ const nb={id:uid(),name:b.name+" copy",persona:b.persona}; S.boards.push(nb); S.tasks.filter(t=>t.boardId===b.id&&!t.done).forEach(t=>S.tasks.push({...t,id:uid(),boardId:nb.id,goalId:"",stageId:"",doneAt:0})); S.active=nb.id; render(); }},
     {label:`Move to ${PERSONA_LABELS[otherPersonaId(b.persona)]}`, fn:()=>moveBoardToPersona(b, otherPersonaId(b.persona))},
     {label:"Clear completed", fn:()=>{ S.tasks=S.tasks.filter(t=>!(t.boardId===b.id&&t.done)); render(); toast("Cleared"); }},
     {label:"Delete matrix", color:"var(--q1)", fn:async()=>{

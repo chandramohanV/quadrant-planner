@@ -190,6 +190,16 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .sheet{position:relative}
 .sheet-close{position:sticky;top:0;float:right;margin:-8px -8px 0 8px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:20px;line-height:1;display:grid;place-items:center;z-index:1}
 .sheet-close:hover{color:var(--ink)}
+.donebtn{margin-top:-8px;text-decoration:none}
+.donebtn[hidden]{display:none}
+.scrim.side{justify-content:flex-end;padding:0}
+.scrim.side .sheet{height:100%;max-height:none;max-width:440px;border-radius:20px 0 0 20px}
+.dday{margin:16px 0 6px;font-size:13px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.donerow{gap:10px}
+.donerow .qnum{width:22px;height:22px;border-radius:7px;color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px;flex:none}
+.dtitle{color:var(--muted);overflow-wrap:anywhere}
+.dtime{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.dempty{color:var(--muted)}
 .qpick{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .qpick button{border:2px solid transparent;background:var(--qs);color:var(--ink);border-radius:10px;padding:9px;text-align:left;font-size:13px;font-weight:650}
 .qpick button small{display:block;font-weight:500;color:var(--muted);font-size:11.5px}
@@ -267,6 +277,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
   .qlist{min-height:8px;max-height:55vh}
   .scrim{align-items:flex-end;padding:0}
   .sheet{border-radius:20px 20px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+  .scrim.side .sheet{height:auto;max-height:85vh;max-width:none;border-radius:20px 20px 0 0}
   .row{flex-wrap:wrap}
   .row .ct{flex-basis:calc(100% - 44px)}
   .row .rowside{width:100%;display:flex;justify-content:space-between;align-items:center;padding-left:32px}
@@ -296,6 +307,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
   </header>
   <nav class="boards" id="boards"></nav>
   <button class="otherline" id="otherPersona"></button>
+  <button class="otherline donebtn" id="doneLog" hidden></button>
   <main id="main"></main>
 </div>
 <button class="fab" id="fab" aria-label="Add task">+</button>
