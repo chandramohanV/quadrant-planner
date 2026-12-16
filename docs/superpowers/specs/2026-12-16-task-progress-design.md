@@ -59,8 +59,9 @@ an "In flight" strip above the matrix lists what is in progress or blocked.
 - Colour only ever means a quadrant; Blocked's red is the one exception and reuses `--q1`.
 
 ## MCP
-- `list_tasks`, task views: `status` (`not_tracked`, `todo`, `in_progress`, `blocked`, `done`) and `blocked_reason`.
-- `add_task`, `update_task`: optional `status` (same values) and `blocked_reason`; refused on a repeating task.
+The tools already use `status` for the open / done / all filter, so the new field is called `progress` there.
+- `list_tasks`, task views: `progress` (`not_tracked`, `todo`, `in_progress`, `blocked`, `done`) and `blocked_reason`.
+- `add_task`, `update_task`: optional `progress` (same values) and `blocked_reason`; refused on a repeating task.
 - `list_tasks`: optional `progress` filter (`tracked`, `todo`, `in_progress`, `blocked`).
 - `complete_task` on a tracked task sets Done (through `setDone`).
 
