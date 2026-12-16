@@ -745,7 +745,7 @@ function renderMatrix(){
   let h = inflightHTML(tasks) + `<div class="axis"><i></i><span>Urgent</span><span>Not urgent</span></div>
   <div class="matrix-wrap"><div class="vaxis"><span>Important</span><span>Not important</span></div><div class="matrix">`;
   [1,2,3,4].forEach(q=>{
-    const list = sortTasks(tasks.filter(t=>t.q===q));
+    const list = tasks.filter(t=>t.q===q).sort((a,b)=>a.done-b.done);  // saved order (see moveWithinQuadrant); undo-window tasks last
     const open = list.filter(t=>!t.done).length;
     h += `<section class="quad" data-q="${q}" style="--qc:${Q[q].c};--qs:${Q[q].s}">
       <div class="qhead"><div class="qbadge">${q}</div><div><div class="qtitle">${Q[q].name}</div><div class="qsub">${Q[q].sub}</div></div><span class="qcount">${open}</span></div>
@@ -1009,6 +1009,14 @@ function progressMenuItems(t){
   if (t.repeat) return [];
   return [{label:"Track progress", fn:()=>{ Object.assign(t, QuadrantSync.setStatus(t, t.done ? "done" : "todo", "", Date.now())); render(); toast("Tracking progress"); }}];
 }
+function reorderMenuItems(t){
+  const peers = QuadrantSync.quadrantPeers(S.tasks, t), at = peers.indexOf(t);
+  const item = (label, direction) => ({label, fn:()=>{ S.tasks = QuadrantSync.moveWithinQuadrant(S.tasks, t.id, direction); render(); }});
+  const items = [];
+  if (at > 0) items.push(item("↑ Move to top","top"), item("↑ Move up","up"));
+  if (at >= 0 && at < peers.length-1) items.push(item("↓ Move down","down"));
+  return items.length ? ["-", ...items] : [];
+}
 function taskMenu(anchor, t){
   const moves = [1,2,3,4].filter(n=>n!==t.q).map(n=>({label:`Move to ${Q[n].name}`, color:Q[n].c, fn:()=>{moveTask(t, n); render(); toast(`Moved to ${Q[n].name}`);} }));
   const others = personaBoards().filter(b=>b.id!==t.boardId).map(b=>({label:`Move to “${esc(b.name)}”`, fn:()=>{moveToBoard(t, b.id); render(); toast(`Moved to ${b.name}`);} }));
@@ -1017,7 +1025,7 @@ function taskMenu(anchor, t){
     ...progressMenuItems(t),
     {label:"📆 Add to Google Calendar", href:gcalUrl(t)},
     {label:"⬇ Download .ics", fn:()=>downloadICS([t])},
-    "-", ...moves, ...(others.length?["-",...others]:[]),
+    ...reorderMenuItems(t), "-", ...moves, ...(others.length?["-",...others]:[]),
     "-", {label:"🗑 Delete", color:"var(--q1)", fn:()=>removeTask(t.id)},
   ]);
 }

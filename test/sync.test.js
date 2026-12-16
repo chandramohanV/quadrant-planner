@@ -419,3 +419,27 @@ test("the browser persona defaults and ids agree with the server's", async () =>
   assert.deepEqual(plain(QuadrantSync.PERSONA_IDS), server.PERSONA_IDS);
   assert.deepEqual(plain(QuadrantSync.defaultPersonas()), server.defaultPersonas());
 });
+
+test("moveWithinQuadrant reorders a task among the open tasks of its quadrant", () => {
+  const QuadrantSync = loadSync();
+  const t = (id, q = 1, extra = {}) => ({ id, boardId: "b1", q, done: false, ...extra });
+  const order = (tasks, id, direction) => QuadrantSync.moveWithinQuadrant(tasks, id, direction).map(x => x.id).join();
+  const tasks = [t("a"), t("x", 2), t("b"), t("o", 1, { boardId: "b2" }), t("d", 1, { done: true }), t("c")];
+
+  assert.equal(order(tasks, "c", "up"), "a,x,c,b,o,d");
+  assert.equal(order(tasks, "a", "down"), "x,b,a,o,d,c");
+  assert.equal(order(tasks, "c", "top"), "c,a,x,b,o,d");
+  assert.equal(order(tasks, "b", "down"), "a,x,o,d,c,b", "skips other boards, quadrants and done tasks");
+});
+
+test("moveWithinQuadrant leaves the list alone when there is nowhere to move", () => {
+  const QuadrantSync = loadSync();
+  const tasks = [{ id: "a", boardId: "b1", q: 1, done: false }, { id: "b", boardId: "b1", q: 1, done: false },
+    { id: "d", boardId: "b1", q: 1, done: true }];
+  const same = (id, direction) => QuadrantSync.moveWithinQuadrant(tasks, id, direction);
+
+  for (const [id, direction] of [["a", "top"], ["a", "up"], ["b", "down"], ["d", "up"], ["d", "down"], ["nope", "top"]]) {
+    assert.deepEqual(same(id, direction), tasks);
+  }
+  assert.notEqual(same("a", "up"), tasks, "returns a new array");
+});

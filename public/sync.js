@@ -36,6 +36,22 @@ const QuadrantSync = (() => {
     return hasQuadrantDefaults(task) ? { ...task, q, ...reminderDefaults(q) } : { ...task, q };
   }
 
+  // The open tasks a task is ordered against: same matrix and quadrant, in saved order (the order the matrix shows).
+  const quadrantPeers = (tasks, task) => tasks.filter(t => t.boardId === task.boardId && t.q === task.q && !t.done);
+
+  // Returns a new list with the task moved to the top of its quadrant, or one place up or down among its peers.
+  // Tasks of other matrices and quadrants, and done tasks, keep their relative order.
+  function moveWithinQuadrant(tasks, id, direction) {
+    const task = tasks.find(t => t.id === id);
+    const peers = task ? quadrantPeers(tasks, task) : [];
+    const at = peers.indexOf(task);
+    const target = { top: peers[0], up: peers[at - 1], down: peers[at + 1] }[direction];
+    if (at < 0 || !target || target === task) return tasks.slice();
+    const rest = tasks.filter(t => t !== task);
+    const insertAt = rest.indexOf(target) + (direction === "down" ? 1 : 0);
+    return [...rest.slice(0, insertAt), task, ...rest.slice(insertAt)];
+  }
+
   // Repeating practice, mirrored from src/goals/repeat.js (test/sync.test.js checks they agree).
   const REPEATS = ["daily", "weekdays", "weekly"];
   const DAY_MS = 24 * 3600 * 1000;
@@ -315,5 +331,5 @@ const QuadrantSync = (() => {
     };
   }
 
-  return { createSync, normalizeData, reminderDefaults, followQuadrant, recordSession, PERSONA_IDS, defaultPersonas, REPEATS, STATUSES, STATUS_LABELS, setStatus, setDone, Unauthorized };
+  return { createSync, normalizeData, reminderDefaults, followQuadrant, quadrantPeers, moveWithinQuadrant, recordSession, PERSONA_IDS, defaultPersonas, REPEATS, STATUSES, STATUS_LABELS, setStatus, setDone, Unauthorized };
 })();
