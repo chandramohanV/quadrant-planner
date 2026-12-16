@@ -63,6 +63,11 @@ test("statusProblem names each broken rule", () => {
   for (const t of broken) assert.match(statusProblem(t), /^task "t1" /);
 });
 
+test("statusProblem allows a blocked reason of exactly the limit and refuses one more", () => {
+  assert.equal(statusProblem(tracked("blocked", { blockedReason: "x".repeat(MAX_BLOCKED_REASON) })), null);
+  assert.match(statusProblem(tracked("blocked", { blockedReason: "x".repeat(MAX_BLOCKED_REASON + 1) })), /over 200/);
+});
+
 test("withStatusDefaults fills a task saved before progress existed", () => {
   const { status, blockedReason, ...old } = untracked;
   assert.deepEqual(withStatusDefaults(old), untracked);

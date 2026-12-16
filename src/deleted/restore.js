@@ -1,5 +1,5 @@
 // Puts one Recently deleted entry back into the planner state, fitting it to what still exists.
-import { withStatusDefaults } from "../matrix/status.js";
+import { withStatusDefaults } from "../matrix/status.js";
 
 const NO_MATRIX = "Add a matrix first";
 
