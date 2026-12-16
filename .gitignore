@@ -2,3 +2,6 @@ node_modules/
 .wrangler/
 .DS_Store
 .dev.vars
+
+# graphify knowledge graph: rebuilt locally with `graphify update .`
+graphify-out/
