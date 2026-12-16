@@ -857,6 +857,7 @@ function openEditor(t, presets = {}){
       <a class="btn gcal" id="fGcal" href="#" target="_blank" rel="noopener" style="text-decoration:none">📆 Google Calendar</a>
       <button class="btn" id="fIcs" title="Apple / Outlook">⬇ .ics</button>
       ${isNew?"":`<button class="btn danger" id="fDel">Delete</button>`}
+      <button class="btn" id="fCancel">Cancel</button>
       <button class="btn primary" id="fSave">${isNew?"Add task":"Save"}</button>
     </div>`;
   const refreshReminder = () => {
@@ -930,6 +931,7 @@ function openEditor(t, presets = {}){
     if (S.view==="matrix") S.active = t.boardId;
     return true;
   };
+  $("#fCancel").onclick = closeSheet;
   $("#fSave").onclick = () => { if (commit()){ closeSheet(); render(); toast(isNew?"Task added":"Saved"); } };
   $("#fGcal").onclick = e => { if (!commit()){ e.preventDefault(); return; } e.currentTarget.href = gcalUrl(t); render(); toast("Opening Google Calendar…"); };
   $("#fIcs").onclick = () => { if (commit()){ render(); downloadICS([t]); } };
@@ -975,6 +977,16 @@ function openSheet(){
   $("#scrim").classList.add("open");
 }
 function closeSheet(){ $("#scrim").classList.remove("open", "side"); }
+// iOS shows the keyboard over the layout viewport; sizing the scrim to the visual one keeps the sheet and its close button on screen.
+function syncVisualViewport(){
+  const vv = window.visualViewport, root = document.documentElement.style;
+  root.setProperty("--vv-top", `${vv ? vv.offsetTop : 0}px`);
+  root.setProperty("--vv-height", vv ? `${vv.height}px` : `${window.innerHeight}px`);
+}
+const visualViewportEvents = window.visualViewport || window;
+visualViewportEvents.addEventListener("resize", syncVisualViewport);
+if (window.visualViewport) window.visualViewport.addEventListener("scroll", syncVisualViewport);
+syncVisualViewport();
 $("#scrim").addEventListener("mousedown", e=>{ if (e.target.id==="scrim") closeSheet(); });
 document.addEventListener("keydown", e=>{ if (e.key==="Escape"){ closeSheet(); closeMenu(); } });
 

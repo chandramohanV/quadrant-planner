@@ -141,9 +141,9 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 /* FAB */
 .fab{position:fixed;right:20px;bottom:calc(20px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:16px;border:0;background:var(--ink);color:var(--bg);font-size:28px;line-height:1;box-shadow:0 6px 20px rgba(0,0,0,.22);z-index:20}
 /* Sheet */
-.scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;z-index:40;align-items:center;justify-content:center;padding:16px}
+.scrim{position:fixed;left:0;right:0;top:var(--vv-top,0px);height:var(--vv-height,100dvh);background:rgba(0,0,0,.4);display:none;z-index:40;align-items:center;justify-content:center;padding:16px}
 .scrim.open{display:flex}
-.sheet{background:var(--panel);width:100%;max-width:520px;border-radius:20px;padding:20px;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.sheet{background:var(--panel);width:100%;max-width:520px;border-radius:20px;padding:20px;max-height:calc(var(--vv-height,100dvh) - 16px);overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.3)}
 .sheet h2{margin:0 0 14px;font-size:18px}
 .field{margin-bottom:12px}
 .field label{display:block;font-size:13px;font-weight:650;color:var(--muted);margin-bottom:6px}
@@ -276,8 +276,8 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
   .quad{min-height:0}
   .qlist{min-height:8px;max-height:55vh}
   .scrim{align-items:flex-end;padding:0}
-  .sheet{border-radius:20px 20px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
-  .scrim.side .sheet{height:auto;max-height:85vh;max-width:none;border-radius:20px 20px 0 0}
+  .sheet{border-radius:20px 20px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom));max-height:calc(var(--vv-height,100dvh) - env(safe-area-inset-top) - 8px)}
+  .scrim.side .sheet{height:auto;max-height:calc(var(--vv-height,100dvh) * .85);max-width:none;border-radius:20px 20px 0 0}
   .row{flex-wrap:wrap}
   .row .ct{flex-basis:calc(100% - 44px)}
   .row .rowside{width:100%;display:flex;justify-content:space-between;align-items:center;padding-left:32px}
