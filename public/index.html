@@ -81,6 +81,8 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .qlist{padding:6px 12px;display:flex;flex-direction:column;gap:6px;flex:1;max-height:440px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .qadd{display:flex;padding:4px 12px 14px}
 .qadd input{flex:1;min-width:0;border:1px solid transparent;background:transparent;border-radius:10px;padding:9px 10px;font-size:14.5px}
+.qadd .dictate{flex:1;min-width:0}
+.qadd .dictate input{width:100%}
 .qadd input::placeholder{color:var(--muted)}
 .qadd input:focus{outline:none;background:var(--panel);border-color:var(--qc)}
 .empty{color:var(--muted);font-size:14px;padding:10px 4px}
@@ -189,6 +191,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .stagecount{color:var(--muted);font-size:13px;margin-left:auto}
 .stageadd{margin-top:6px}
 .stageadd input{width:100%;border:1px dashed var(--line);background:transparent;border-radius:10px;padding:9px 12px;font-size:14.5px}
+.stageadd .dictate input{padding-right:52px}
 .stageadd input:focus{outline:none;border-style:solid;border-color:var(--ink);background:var(--panel)}
 .qtag{color:var(--qc);font-weight:700}
 .psub{display:block;color:var(--muted);font-size:12.5px;font-weight:400;margin-top:2px}

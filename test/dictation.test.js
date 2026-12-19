@@ -146,6 +146,39 @@ test("words still being recognised are left out of the transcript", () => {
   assert.deepEqual(seen.texts, ["done"]);
 });
 
+function fakeField({ isConnected = true, value = "" } = {}) {
+  const field = { value, isConnected, events: [], submits: 0, form: { requestSubmit() { field.submits += 1; } },
+    dispatchEvent(event) { field.events.push(event.type); } };
+  return field;
+}
+
+test("deliverText appends, announces the change and submits only when asked", () => {
+  const plainField = fakeField({ value: "Buy" });
+  Dictation.deliverText(plainField, "milk", false);
+  assert.equal(plainField.value, "Buy milk");
+  assert.deepEqual(plainField.events, ["input"]);
+  assert.equal(plainField.submits, 0);
+  const quickAdd = fakeField();
+  Dictation.deliverText(quickAdd, "call mum", true);
+  assert.equal(quickAdd.value, "call mum");
+  assert.equal(quickAdd.submits, 1);
+});
+
+test("deliverText ignores a field that is no longer on the page", () => {
+  const gone = fakeField({ isConnected: false });
+  Dictation.deliverText(gone, "lost", true);
+  assert.equal(gone.value, "");
+  assert.deepEqual(gone.events, []);
+  assert.equal(gone.submits, 0);
+});
+
+test("deliverText ignores empty speech, so a quick-add box is not submitted by it", () => {
+  const typed = fakeField({ value: "half typed" });
+  Dictation.deliverText(typed, "  ", true);
+  assert.equal(typed.value, "half typed");
+  assert.equal(typed.submits, 0);
+});
+
 test("attachMic returns null where speech recognition is missing", () => {
   assert.equal(Dictation.attachMic({}, { label: "x", win: {}, onError() {} }), null);
 });

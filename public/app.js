@@ -816,7 +816,18 @@ function render(){
   renderBoards();
   const views = {matrix: renderMatrix, list: renderList, goals: renderGoals};
   (views[S.view] ?? renderMatrix)();
+  attachQuickAddMics();
   save();
+}
+
+// A listening session that outlives its re-render is harmless: its result is dropped once the box is gone.
+function quickAddMicLabel(form){
+  if (form.matches(".qadd")) return `Dictate a task for ${Q[form.dataset.q].name}`;
+  return form.querySelector("input").getAttribute("aria-label").replace(/^Add (a task|daily practice)/, (_, what)=>`Dictate ${what}`).replace(/ to /, " for ");
+}
+function attachQuickAddMics(){
+  document.querySelectorAll("#main .qadd, #main .stageadd").forEach(form=>
+    Dictation.attachMic(form.querySelector("input"), {label:quickAddMicLabel(form), submitOnText:true, onError:toast}));
 }
 
 /* ---------- Task editor ---------- */

@@ -35,5 +35,12 @@ Chrome sends the audio to Google to transcribe it; it needs a connection.
 `recognitionClass`, and the controller with a fake recognition class (start, result appended, stop, auto end,
 errors mapped, second start while listening ignored). The existing public-scripts test guards global name clashes.
 
+## Quick add
+The "+ Add a task" boxes on the matrix quadrants and the Goals screen (stage tasks and daily practice) get a mic too.
+Once speech is recognised the task is added at once, as if Enter was pressed: `attachMic(field, { submitOnText: true })`
+calls `field.form.requestSubmit()`, so the existing submit handlers run unchanged. `render()` attaches these mics after
+every rebuild of the page. If the view re-rendered while the user was speaking, the field is gone (`!isConnected`) and
+the result is dropped instead of written into a detached box; the same guard covers the editor mics.
+
 ## Accepted trade-off
 Words still being recognised when the editor is saved or closed mid-dictation are dropped (closing aborts the session).

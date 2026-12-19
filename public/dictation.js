@@ -62,10 +62,19 @@ const Dictation = (() => {
     return { start, stop, abort, isListening };
   }
 
+  // The view may have re-rendered while the user spoke; writing into a field that is gone would lose the text silently.
+  // Quick-add boxes submit their form so the existing add-task handler runs as if Enter was pressed.
+  function deliverText(field, text, submitOnText) {
+    if (!field.isConnected || !text.trim()) return;
+    field.value = appendTranscript(field.value, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    if (submitOnText) field.form.requestSubmit();
+  }
+
   let active = null;
   const stopAll = () => { if (active) active.abort(); };
 
-  function attachMic(field, { label, win = window, onError }) {
+  function attachMic(field, { label, win = window, submitOnText = false, onError }) {
     const Recognition = recognitionClass(win);
     if (!Recognition) return null;
     const wrap = document.createElement("div");
@@ -82,10 +91,7 @@ const Dictation = (() => {
     const dictation = createDictation({
       Recognition,
       lang: win.navigator.language,
-      onText: text => {
-        field.value = appendTranscript(field.value, text);
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-      },
+      onText: text => deliverText(field, text, submitOnText),
       onListening: listening => button.setAttribute("aria-pressed", String(listening)),
       onError,
     });
@@ -99,5 +105,5 @@ const Dictation = (() => {
     return button;
   }
 
-  return { appendTranscript, recognitionClass, createDictation, attachMic, stopAll };
+  return { appendTranscript, recognitionClass, deliverText, createDictation, attachMic, stopAll };
 })();
