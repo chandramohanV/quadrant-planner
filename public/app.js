@@ -860,6 +860,8 @@ function openEditor(t, presets = {}){
       <button class="btn" id="fCancel">Cancel</button>
       <button class="btn primary" id="fSave">${isNew?"Add task":"Save"}</button>
     </div>`;
+  Dictation.attachMic($("#fTitle"), {label:"Dictate task", onError:toast});
+  Dictation.attachMic($("#fNotes"), {label:"Dictate notes", onError:toast});
   const refreshReminder = () => {
     const hasDate = Boolean($("#fDate").value);
     sh.querySelectorAll(".chip").forEach(b=>b.classList.toggle("on", t.remindBy.includes(b.dataset.ch)));
@@ -971,12 +973,13 @@ function askConfirm(title, msg, okLabel){
 }
 // Every sheet gets a close button, whichever function filled it.
 function openSheet(){
+  Dictation.stopAll();
   const sheet = $("#sheet");
   if (!sheet.querySelector(".sheet-close")) sheet.insertAdjacentHTML("afterbegin", `<button type="button" class="sheet-close" aria-label="Close">✕</button>`);
   sheet.querySelector(".sheet-close").onclick = closeSheet;
   $("#scrim").classList.add("open");
 }
-function closeSheet(){ $("#scrim").classList.remove("open", "side"); }
+function closeSheet(){ Dictation.stopAll(); $("#scrim").classList.remove("open", "side"); }
 // iOS shows the keyboard over the layout viewport; sizing the scrim to the visual one keeps the sheet and its close button on screen.
 function syncVisualViewport(){
   const vv = window.visualViewport, root = document.documentElement.style;

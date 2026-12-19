@@ -149,6 +149,17 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .field label{display:block;font-size:13px;font-weight:650;color:var(--muted);margin-bottom:6px}
 .field input,.field textarea,.field select{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:15px}
 .field textarea{min-height:70px;resize:vertical}
+/* Voice typing: the mic sits inside the field's right edge, so the text gets room to stay clear of it. */
+.dictate{position:relative}
+.dictate input,.dictate textarea{padding-right:52px}
+.dictate input{min-height:44px}
+.mic{position:absolute;right:0;top:0;width:44px;height:44px;border:0;border-radius:50%;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;padding:0}
+.dictate textarea + .mic{right:14px}
+.dictate textarea{padding-right:64px}
+.mic:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.mic[aria-pressed="true"]{color:var(--blocked);animation:mic-pulse 1.2s ease-in-out infinite}
+@keyframes mic-pulse{50%{background:var(--q1s)}}
+@media (prefers-reduced-motion:reduce){.mic[aria-pressed="true"]{animation:none;background:var(--q1s)}}
 .grid3{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.1fr) minmax(0,.8fr);gap:8px}
 .grid3 input{min-width:0}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
@@ -330,6 +341,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 </div>
 <script src="sync.js"></script>
 <script src="goals.js"></script>
+<script src="dictation.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
