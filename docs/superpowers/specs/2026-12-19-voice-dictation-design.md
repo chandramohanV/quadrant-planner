@@ -44,3 +44,7 @@ the result is dropped instead of written into a detached box; the same guard cov
 
 ## Accepted trade-off
 Words still being recognised when the editor is saved or closed mid-dictation are dropped (closing aborts the session).
+
+## Phones (2026-12-20)
+The user does not want the mic on phones: their keyboards already have one. `attachMic` adds no button on screens
+up to 760px wide, the app's phone layout breakpoint.

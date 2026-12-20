@@ -7,7 +7,7 @@ A fast, installable Eisenhower-matrix planner that works on desktop and mobile. 
 - **Multiple matrices** (Personal, Work, Side project…). You can create, rename, duplicate and delete them.
 - **All tasks view**: every task in one list, grouped by quadrant or flat, with filters for matrix and status, search, and per-row quadrant switching.
 - **Google Calendar**: one tap opens a prefilled Google Calendar event (timed, or all-day if no time is set). `.ics` export works with Apple Calendar and Outlook.
-- **Voice typing**: a mic on the task and notes fields, and on the quick-add boxes (which add the task as soon as you stop speaking), turns speech into text (Chrome, Edge and Safari; hidden where the browser can't do it).
+- **Voice typing**: a mic on the task and notes fields, and on the quick-add boxes (which add the task as soon as you stop speaking), turns speech into text (Chrome, Edge and Safari; hidden where the browser can't do it, and on phone-width screens, whose keyboards have their own mic).
 - Tap the active matrix chip (or right-click it) to rename, duplicate, clear completed tasks or delete it.
 - **Goals** for things to learn or achieve: stages, tasks per stage, repeating practice with streaks (see [Goals](#goals)).
 - **Reminders** by phone notification and/or email, before the deadline or at an exact time. Defaults follow the quadrant (see [Reminders](#reminders)).

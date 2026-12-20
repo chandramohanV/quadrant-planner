@@ -179,6 +179,11 @@ test("deliverText ignores empty speech, so a quick-add box is not submitted by i
   assert.equal(typed.submits, 0);
 });
 
+test("attachMic adds no mic on a phone-width screen", () => {
+  const phone = { SpeechRecognition: FakeRecognition, matchMedia: query => ({ matches: query === "(max-width: 760px)" }) };
+  assert.equal(Dictation.attachMic({}, { label: "x", win: phone, onError() {} }), null);
+});
+
 test("attachMic returns null where speech recognition is missing", () => {
   assert.equal(Dictation.attachMic({}, { label: "x", win: {}, onError() {} }), null);
 });

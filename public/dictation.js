@@ -10,6 +10,9 @@ const Dictation = (() => {
   const START_FAILED_MESSAGE = "Couldn't start voice typing. Try again.";
   // Stopping on purpose (or closing the editor) is not a failure worth telling the user about.
   const SILENT_ERRORS = ["aborted"];
+  // Phones already have a mic on their keyboard, so the button only appears on wider screens.
+  // Same width as the phone layout breakpoint in index.html.
+  const PHONE_SCREEN = "(max-width: 760px)";
   const MIC_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
 
   // Spoken text goes after what is already typed, so nothing the user wrote is lost.
@@ -19,6 +22,8 @@ const Dictation = (() => {
     if (!existing || /\s$/.test(existing)) return existing + addition;
     return `${existing} ${addition}`;
   }
+
+  const isPhoneScreen = win => Boolean(win.matchMedia && win.matchMedia(PHONE_SCREEN).matches);
 
   const recognitionClass = win => win.SpeechRecognition || win.webkitSpeechRecognition || null;
 
@@ -76,7 +81,7 @@ const Dictation = (() => {
 
   function attachMic(field, { label, win = window, submitOnText = false, onError }) {
     const Recognition = recognitionClass(win);
-    if (!Recognition) return null;
+    if (!Recognition || isPhoneScreen(win)) return null;
     const wrap = document.createElement("div");
     wrap.className = "dictate";
     field.replaceWith(wrap);
