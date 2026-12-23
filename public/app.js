@@ -7,7 +7,7 @@ const Q = {
 };
 const LEGACY_KEY = "quadrant-planner-v1";  // where tasks lived before they moved to the server
 const PREFS_KEY = "quadrant-prefs";
-const DEFAULT_PREFS = {activeByPersona:{}, active:null, persona:"personal", view:"matrix", listBoard:"all", listStatus:"open", listSort:"due", openGoal:null};
+const DEFAULT_PREFS = {activeByPersona:{}, active:null, persona:"personal", view:"matrix", listBoard:"all", listStatus:"open", listSort:"due", openGoal:null, todayPersona:""};
 const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -25,28 +25,31 @@ function toggleDone(t){
     toast(`Session ${t.doneCount} logged, 🔥 ${t.streak} in a row. Next: ${shortDate(t.date)}`, 3000);
     return;
   }
-  const wasDone = t.done;
+  const {done: wasDone, status: statusBefore} = t;
   Object.assign(t, QuadrantSync.setDone(t, !t.done, Date.now()));
-  afterDoneChange(t, wasDone);
+  afterDoneChange(t, wasDone, statusBefore);
 }
 // A task just finished stays on its card for a few seconds so a mis-tick can be undone, then leaves the quadrant.
 // The same window as the Undo toast, so the card never leaves while Undo is still offered.
 const UNDO_WINDOW_MS = 5000;
-const leaving = new Map();  // task id -> timer; in memory only, so a reload simply drops finished tasks
+const leaving = new Map();  // task id -> {timer, statusBefore}; in memory only, so a reload simply drops finished tasks
 const isInMatrix = t => !t.done || leaving.has(t.id);
-function stopLeaving(id){ clearTimeout(leaving.get(id)); leaving.delete(id); }
-function startLeaving(id){
+// Today groups a just-ticked task by the status it had, so it keeps its place until it leaves.
+const statusBeforeDone = t => leaving.get(t.id)?.statusBefore ?? null;
+function stopLeaving(id){ clearTimeout(leaving.get(id)?.timer); leaving.delete(id); }
+function startLeaving(id, statusBefore){
   stopLeaving(id);
-  leaving.set(id, setTimeout(() => { leaving.delete(id); render(); }, UNDO_WINDOW_MS));
+  const timer = setTimeout(() => { leaving.delete(id); render(); }, UNDO_WINDOW_MS);
+  leaving.set(id, {timer, statusBefore});
 }
 function reopenTask(t){
   stopLeaving(t.id);
   Object.assign(t, QuadrantSync.setDone(t, false, Date.now()));
   render();
 }
-function afterDoneChange(t, wasDone){
+function afterDoneChange(t, wasDone, statusBefore){
   if (t.done && !wasDone){
-    startLeaving(t.id); render();
+    startLeaving(t.id, statusBefore); render();
     showUndo("Done", () => { const current = task(t.id); if (current) reopenTask(current); });
     return;
   }
@@ -73,15 +76,15 @@ async function chooseStatus(t, status){
     reason = await askText("Blocked because…", t.blockedReason, "Reason (optional)", true);
     if (reason === null) return;
   }
-  const wasDone = t.done;
+  const {done: wasDone, status: statusBefore} = t;
   Object.assign(t, QuadrantSync.setStatus(t, status, reason, Date.now()));
-  afterDoneChange(t, wasDone);
+  afterDoneChange(t, wasDone, statusBefore);
   if (!t.done || wasDone) toast(`Progress: ${QuadrantSync.STATUS_LABELS[status]}`);
 }
 function statusMenu(anchor, t){
   openMenu(anchor, QuadrantSync.STATUSES.map(status => ({
     label: `${t.status === status ? "✓ " : ""}${QuadrantSync.STATUS_LABELS[status]}${status === "blocked" ? "…" : ""}`,
-    fn: () => chooseStatus(t, status),
+    fn: () => { const current = task(t.id); if (current) chooseStatus(current, status); },  // a refresh may have replaced it
   })));
 }
 const shortDate = iso => (iso === today() ? "today" : new Date(iso+"T00:00").toLocaleDateString(undefined, {weekday:"short", month:"short", day:"numeric"}));
@@ -619,64 +622,92 @@ async function clearOldDone(scope, boardIds){
   }
   openDoneLog(scope);
 }
-const VIEW_SEGMENTS = {matrix:"", goals:"goals", list:"tasks"};
-const pathFor = (persona, view) => `/${persona}${VIEW_SEGMENTS[view] ? "/" + VIEW_SEGMENTS[view] : ""}`;
-// "/work/goals" → {persona:"work", view:"goals"}; anything that isn't an app path → null.
-function parsePath(pathname){
-  const [persona, segment = "", ...extra] = pathname.split("/").filter(Boolean);
-  const view = Object.keys(VIEW_SEGMENTS).find(v => VIEW_SEGMENTS[v] === segment);
-  return QuadrantSync.PERSONA_IDS.includes(persona) && view && !extra.length ? {persona, view} : null;
-}
-const personaBoards = () => S.boards.filter(b => b.persona === S.persona);
-const personaBoardIds = () => new Set(personaBoards().map(b => b.id));
+const personaBoards = (persona = S.persona) => S.boards.filter(b => b.persona === persona);
+const personaBoardIds = persona => new Set(personaBoards(persona).map(b => b.id));
 const personaTasks = () => { const ids = personaBoardIds(); return S.tasks.filter(t => ids.has(t.boardId)); };
 const personaGoals = () => { const ids = personaBoardIds(); return S.goals.filter(g => ids.has(g.boardId)); };
 const personaSettings = id => S.personas.find(p => p.id === id);
 // The matrix to open when this device has no valid choice: the persona's default, else its first.
-function fallbackBoardId(){
-  const boards = personaBoards(), preferred = personaSettings(S.persona)?.defaultBoardId;
+function fallbackBoardId(persona){
+  const boards = personaBoards(persona), preferred = personaSettings(persona)?.defaultBoardId;
   return (boards.find(b => b.id === preferred) ?? boards[0])?.id ?? null;
 }
-function resolveActive(){
-  const boards = personaBoards();
+// The matrix last used in a persona, on this device.
+function activeBoardIdOf(persona){
+  const boards = personaBoards(persona);
   const usable = id => boards.some(b => b.id === id);
-  S.active = [S.active, S.activeByPersona[S.persona]].find(usable) ?? fallbackBoardId();
+  const current = persona === S.persona ? S.active : null;
+  return [current, S.activeByPersona[persona]].find(usable) ?? fallbackBoardId(persona);
+}
+function resolveActive(){
+  S.active = activeBoardIdOf(S.persona);
   S.activeByPersona[S.persona] = S.active;
 }
-// Applies the persona and view in a path; a path that isn't one falls back to the last persona's matrix.
+function boardOptionsHTML(selectedId, {allPersonas = false} = {}){
+  const options = boards => boards.map(b => `<option value="${esc(b.id)}" ${b.id === selectedId ? "selected" : ""}>${esc(b.name)}</option>`).join("");
+  if (!allPersonas) return options(personaBoards());
+  return QuadrantSync.PERSONA_IDS.map(id => `<optgroup label="${PERSONA_LABELS[id]}">${options(personaBoards(id))}</optgroup>`).join("");
+}
+// Applies the persona and view in a path; a path that isn't one opens Today.
 function applyRoute(){
-  const route = parsePath(location.pathname);
-  if (!route) history.replaceState(null, "", pathFor(S.persona, "matrix"));
-  showRoute(route ?? {persona:S.persona, view:"matrix"});
+  const route = Routes.parsePath(location.pathname);
+  if (!route) history.replaceState(null, "", Routes.pathFor(S.persona, "today"));
+  showRoute(route ?? {persona:null, view:"today"});
+}
+function switchPersona(persona){
+  if (persona === S.persona) return;
+  S.persona = persona; S.active = null; S.openGoal = null; S.listBoard = "all";
 }
 function showRoute({persona, view}){
-  if (persona !== S.persona){ S.persona = persona; S.active = null; S.openGoal = null; S.listBoard = "all"; }
+  if (persona) switchPersona(persona);
   S.view = view;
-  renderPersonaSwitch();  // title and switch are right before the first load and on the sign-in screen
+  renderHeader();  // title, switch and tabs are right before the first load and on the sign-in screen
 }
 function navigate(persona, view){
-  if (pathFor(persona, view) !== location.pathname) history.pushState(null, "", pathFor(persona, view));
+  const path = Routes.pathFor(persona, view);
+  if (path !== location.pathname) history.pushState(null, "", path);
   showRoute({persona, view});
   if (S.boards.length) render();
 }
 window.addEventListener("popstate", () => { applyRoute(); if (S.boards.length) render(); });
-function renderPersonaSwitch(){
-  document.title = `Quadrant · ${PERSONA_LABELS[S.persona]}`;
-  document.querySelectorAll(".persona-seg [data-persona]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.persona === S.persona)));
+// On Today the switch filters the page (All, Work or Personal); elsewhere it opens the other persona's page.
+function choosePersona(persona){
+  if (S.view !== "today") return navigate(persona, S.view);
+  S.todayPersona = persona;
+  if (persona) switchPersona(persona);
+  S.boards.length ? render() : renderHeader();
 }
+const VIEW_TABS = {today:"#vToday", matrix:"#vMatrix", goals:"#vGoals", list:"#vList"};
+function renderPersonaSwitch(){
+  const onToday = S.view === "today";
+  const selected = onToday ? S.todayPersona : S.persona;
+  document.title = `Quadrant · ${onToday ? "Today" : PERSONA_LABELS[S.persona]}`;
+  document.querySelectorAll(".persona-seg [data-persona]").forEach(b => {
+    b.setAttribute("aria-pressed", String(b.dataset.persona === selected));
+    if (!b.dataset.persona) b.hidden = !onToday;
+  });
+}
+function renderViewTabs(){
+  for (const [view, tab] of Object.entries(VIEW_TABS)){
+    view === S.view ? $(tab).setAttribute("aria-current", "page") : $(tab).removeAttribute("aria-current");
+  }
+  $(".subbar").hidden = S.view === "today";
+}
+function renderHeader(){ renderPersonaSwitch(); renderViewTabs(); }
 const otherPersonaId = id => QuadrantSync.PERSONA_IDS.find(p => p !== id);
 // A quiet pointer to the other persona: how much is waiting there, with a click to go.
 function renderOtherPersona(){
   const other = otherPersonaId(S.persona);
-  const ids = new Set(S.boards.filter(b => b.persona === other).map(b => b.id));
+  const ids = personaBoardIds(other);
   const open = S.tasks.filter(t => ids.has(t.boardId) && !t.done);
   const due = open.filter(t => t.date && t.date <= today()).length;
   const button = $("#otherPersona");
   button.dataset.persona = other;
-  button.textContent = `${PERSONA_LABELS[other]}: ${ids.size} ${ids.size === 1 ? "matrix" : "matrices"} · ${open.length} open${due ? ` · ${due} due today` : ""}`;
+  button.textContent = `${PERSONA_LABELS[other]}: ${open.length} open${due ? ` · ${due} due` : ""}`;
 }
 $("#doneLog").onclick = () => openDoneLog();
-document.querySelectorAll("[data-persona]").forEach(b => b.addEventListener("click", () => navigate(b.dataset.persona, S.view)));
+document.querySelectorAll(".persona-seg [data-persona]").forEach(b => b.addEventListener("click", () => choosePersona(b.dataset.persona)));
+$("#otherPersona").onclick = e => choosePersona(e.currentTarget.dataset.persona);
 async function addMatrix(){
   const name = await askText("New matrix", "", "Name (e.g. Side project, Home, Team)");
   if (!name) return;
@@ -804,16 +835,15 @@ function renderList(){
   $("#status").value = S.listStatus; $("#sort").value = S.listSort;
 }
 function render(){
-  $("#vMatrix").classList.toggle("on", S.view==="matrix");
-  $("#vList").classList.toggle("on", S.view==="list");
-  $("#vGoals").classList.toggle("on", S.view==="goals");
+  const addBoxSelection = todayAddSelection();
   resolveActive();
   if (S.listBoard!=="all" && !personaBoardIds().has(S.listBoard)) S.listBoard = "all";
-  renderPersonaSwitch(); renderOtherPersona(); renderDoneButton();
+  renderHeader(); renderOtherPersona(); renderDoneButton();
   renderBoards();
-  const views = {matrix: renderMatrix, list: renderList, goals: renderGoals};
+  const views = {today: renderToday, matrix: renderMatrix, list: renderList, goals: renderGoals};
   (views[S.view] ?? renderMatrix)();
   attachQuickAddMics();
+  restoreTodayAddSelection(addBoxSelection);  // after the mic, which moves the box and so drops its focus
   save();
 }
 
@@ -823,13 +853,15 @@ function quickAddMicLabel(form){
   return form.querySelector("input").getAttribute("aria-label").replace(/^Add (a task|daily practice)/, (_, what)=>`Dictate ${what}`).replace(/ to /, " for ");
 }
 function attachQuickAddMics(){
-  document.querySelectorAll("#main .qadd, #main .stageadd").forEach(form=>
+  document.querySelectorAll("#main .qadd, #main .stageadd, #main .todayadd").forEach(form=>
     Dictation.attachMic(form.querySelector("input"), {label:quickAddMicLabel(form), submitOnText:true, onError:toast}));
 }
 
 /* ---------- Task editor ---------- */
-// presets fill a new task, e.g. its goal and stage when it's added from a goal.
-function openEditor(t, presets = {}){
+// presets fill a new task, e.g. its goal and stage when it's added from a goal. onCommit runs once the task is stored.
+// Opened on Today, the Matrix and Goal lists cover both personas.
+function openEditor(t, presets = {}, {onCommit} = {}){
+  const allPersonas = S.view === "today";
   const isNew = !t;
   t = t ? {...t} : newTask({boardId: S.view!=="matrix" && S.listBoard!=="all" ? S.listBoard : S.active, q:openEditor.q||1, title:"", ...presets});
   openEditor.q = null;
@@ -837,9 +869,9 @@ function openEditor(t, presets = {}){
   sh.innerHTML = `<h2>${isNew?"New task":"Edit task"}</h2>
     <div class="field"><label>Task</label><input id="fTitle" value="${esc(t.title)}" placeholder="What needs doing?" autocomplete="off"></div>
     <div class="field"><label>Quadrant</label><div class="qpick">${[1,2,3,4].map(n=>`<button type="button" data-q="${n}" class="${t.q===n?"on":""}" style="--qc:${Q[n].c};--qs:${Q[n].s}">${Q[n].name}<small>${Q[n].sub}</small></button>`).join("")}</div></div>
-    <div class="field"><label>Matrix</label><select id="fBoard">${personaBoards().map(b=>`<option value="${esc(b.id)}" ${b.id===t.boardId?"selected":""}>${esc(b.name)}</option>`).join("")}</select></div>
+    <div class="field"><label>Matrix</label><select id="fBoard">${boardOptionsHTML(t.boardId, {allPersonas})}</select></div>
     <div class="grid2">
-      <div class="field"><label for="fGoal">Goal</label><select id="fGoal">${goalOptionsHTML(t.goalId)}</select></div>
+      <div class="field"><label for="fGoal">Goal</label><select id="fGoal">${goalOptionsHTML(t.goalId, {allPersonas})}</select></div>
       <div class="field"><label for="fStage">Stage</label><select id="fStage"></select></div>
     </div>
     <div class="grid3">
@@ -939,6 +971,7 @@ function openEditor(t, presets = {}){
     collect(); if (!t.title){ $("#fTitle").focus(); toast("Give the task a name"); return false; }
     const i = S.tasks.findIndex(x=>x.id===t.id); i>=0 ? S.tasks[i]=t : S.tasks.push(t);
     if (S.view==="matrix") S.active = t.boardId;
+    onCommit?.();
     return true;
   };
   $("#fCancel").onclick = closeSheet;
@@ -1196,15 +1229,15 @@ function openDataSheet(){
 }
 
 /* ---------- Events ---------- */
-$("#vMatrix").onclick = () => navigate(S.persona, "matrix");
-$("#vList").onclick = () => navigate(S.persona, "list");
-$("#vGoals").onclick = () => navigate(S.persona, "goals");
+for (const [view, tab] of Object.entries(VIEW_TABS)) $(tab).onclick = () => navigate(S.persona, view);
 $("#fab").onclick = () => {
+  if (S.view==="today") return openTodayForm("");
   if (!personaBoards().length) return toast("Add a matrix first");
   const goal = S.view==="goals" && goalById(S.openGoal);
   goal ? openEditor(null, {boardId: goal.boardId, goalId: goal.id, q: GOAL_QUADRANT}) : openEditor();
 };
 initGoalEvents();
+initTodayEvents();
 $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
   {label:"⚙ Settings", fn:openPersonaSettings},
   {label:"🔔 Reminders", fn:openNotifications},
@@ -1268,7 +1301,7 @@ $("#main").addEventListener("drop", e=>{ const q=e.target.closest(".quad"); if (
 
 /* Touch: long-press a card to open the task menu */
 let lp;
-$("#main").addEventListener("touchstart", e=>{ const c=e.target.closest(".card"); if (!c||e.target.closest("button")) return; lp=setTimeout(()=>{ navigator.vibrate?.(15); taskMenu(c, task(c.dataset.id)); }, 480); }, {passive:true});
+$("#main").addEventListener("touchstart", e=>{ const c=e.target.closest(".card, .trow"); if (!c||e.target.closest("button")) return; lp=setTimeout(()=>{ navigator.vibrate?.(15); taskMenu(c, task(c.dataset.id)); }, 480); }, {passive:true});
 ["touchend","touchmove","touchcancel"].forEach(ev=>$("#main").addEventListener(ev, ()=>clearTimeout(lp), {passive:true}));
 
 applyRoute();

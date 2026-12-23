@@ -41,7 +41,7 @@ body{font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--q2);outline-offset:2px}
-.app{max-width:1240px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 20px calc(96px + env(safe-area-inset-bottom))}
+.app{max-width:1240px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom))}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:21px;letter-spacing:-.01em}
 /* The mark is the matrix in miniature: four quadrant cells split by the axis colour. */
@@ -49,14 +49,20 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .logo i:nth-child(1){background:var(--q1)}.logo i:nth-child(2){background:var(--q2)}.logo i:nth-child(3){background:var(--q3)}.logo i:nth-child(4){background:var(--q4)}
 .seg{display:inline-flex;background:var(--chip);border-radius:10px;padding:3px}
 .seg button{border:0;background:transparent;padding:7px 14px;border-radius:8px;font-weight:600;font-size:14px;color:var(--muted)}
-.seg button.on,.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.seg button[aria-current=page],.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .persona-seg{margin-right:auto}
 .persona-seg button{display:inline-flex;align-items:center;gap:6px}
 .persona-seg svg{width:16px;height:16px}
-.otherline{display:block;border:0;background:none;padding:0;margin:-6px 0 14px;font-size:13.5px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+.seg button[hidden]{display:none}
+.viewbar{display:flex;align-items:center;gap:8px}
+/* Matrix tabs, the other persona and the done log share one row that scrolls sideways. */
+.subbar{display:flex;align-items:center;gap:14px;overflow-x:auto;padding:3px 0 14px;scrollbar-width:none}
+.subbar::-webkit-scrollbar{display:none}
+.subbar[hidden]{display:none}
+.otherline{flex:none;white-space:nowrap;border:0;background:none;padding:6px 0;font-size:13.5px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+.otherline[hidden]{display:none}
 .iconbtn{border:1px solid var(--line);background:var(--panel);width:38px;height:38px;border-radius:10px;display:grid;place-items:center;font-size:18px}
-.boards{display:flex;gap:6px;overflow-x:auto;padding:2px 0 16px;scrollbar-width:none}
-.boards::-webkit-scrollbar{display:none}
+.boards{display:flex;gap:6px}
 .board{flex:none;border:1px solid var(--line);background:transparent;border-radius:999px;padding:6px 13px;font-weight:600;font-size:14px;display:flex;align-items:center;gap:7px;color:var(--muted)}
 .board.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .board .n{font-size:12.5px;opacity:.75;font-weight:500;font-variant-numeric:tabular-nums}
@@ -140,8 +146,27 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .dots{display:flex;gap:4px}
 .dot{width:24px;height:24px;border-radius:7px;border:0;font-size:12px;font-weight:700;color:#fff;opacity:.25;padding:0}
 .dot.on{opacity:1}
-/* FAB */
-.fab{position:fixed;right:20px;bottom:calc(20px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:16px;border:0;background:var(--ink);color:var(--bg);font-size:28px;line-height:1;box-shadow:0 6px 20px rgba(0,0,0,.22);z-index:20}
+.fab{flex:none;width:38px;height:38px;padding:0;border-radius:10px;border:0;background:var(--ink);color:var(--bg);font-size:24px;line-height:1}
+/* Today: one reading column of rows; the side panel takes no room while empty. */
+.todaylist{max-width:760px;margin:0 auto}
+.todayside:empty{display:none}
+.thead{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:4px 0 14px}
+.thead h2{margin:0;font-size:22px;line-height:1.2}
+.tdate{color:var(--muted)}
+.tleft{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
+.tnothing{margin:0 0 14px;color:var(--muted)}
+.todayadd input{width:100%;min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:10px 14px}
+.todayadd input::placeholder{color:var(--muted)}
+.addhint{border:0;background:none;padding:6px 2px;font-size:13px;color:var(--muted);text-align:left;overflow-wrap:anywhere}
+.tgroup{margin-top:16px}
+.tgroup h3{margin:0 0 8px;font-size:15px}
+.trow{display:flex;align-items:flex-start;gap:10px;padding:10px 8px 10px 12px;border-top:1px solid var(--line);user-select:none}
+.trow:first-child{border-top:0}
+.trow.done .ct{text-decoration:line-through;color:var(--muted)}
+.trow .tag{overflow-wrap:anywhere;min-width:0}
+.trow .qnum{background:var(--qc)}
+.tmain{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
+.showall{display:block;width:100%;min-height:44px;border:0;border-top:1px solid var(--line);background:none;font-size:14px;font-weight:650;color:var(--muted)}
 /* Sheet */
 .scrim{position:fixed;left:0;right:0;top:var(--vv-top,0px);height:var(--vv-height,100dvh);background:rgba(0,0,0,.4);display:none;z-index:40;align-items:center;justify-content:center;padding:16px}
 .scrim.open{display:flex}
@@ -204,13 +229,11 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .sheet{position:relative}
 .sheet-close{position:sticky;top:0;float:right;margin:-8px -8px 0 8px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:20px;line-height:1;display:grid;place-items:center;z-index:1}
 .sheet-close:hover{color:var(--ink)}
-.donebtn{margin-top:-8px;text-decoration:none}
-.donebtn[hidden]{display:none}
 .scrim.side{justify-content:flex-end;padding:0}
 .scrim.side .sheet{height:100%;max-height:none;max-width:440px;border-radius:20px 0 0 20px}
 .dday{margin:16px 0 6px;font-size:13px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .donerow{gap:10px}
-.donerow .qnum{width:22px;height:22px;border-radius:7px;color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px;flex:none}
+.donerow .qnum,.trow .qnum{width:22px;height:22px;border-radius:7px;color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px;flex:none}
 .dtitle{color:var(--muted);overflow-wrap:anywhere}
 .dtime{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .dempty{color:var(--muted)}
@@ -266,7 +289,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
    The large bold number keeps 3:1 contrast on every fill. */
 .menu .mrow button[aria-pressed]{background:var(--qs);border-color:var(--qc);font-size:19px;font-weight:700}
 .menu .mrow button[aria-pressed=true]{background:var(--qc);color:var(--panel);box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--ink)}
-.toast{position:fixed;max-width:calc(100vw - 32px);text-align:center;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:.2s;z-index:60;pointer-events:none}
+.toast{position:fixed;max-width:calc(100vw - 32px);text-align:center;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:.2s;z-index:60;pointer-events:none}
 .toast.show{opacity:1;transform:translateX(-50%)}
 /* Only a visible Undo takes taps, so the toast never blocks what is under it. */
 .toast.show #undo{pointer-events:auto;cursor:pointer}
@@ -291,12 +314,21 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .tokenform input{flex:1;min-width:0;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 12px;font-size:14px}
 .login .btn.primary{margin-left:0;width:100%;justify-content:center}
 /* Mobile */
-/* The header stays on one row on phones: tighter spacing, and only the logo on the narrowest screens. */
-@media (max-width:400px){ header .brand-name{display:none} }
+/* The header stays on one row on phones: the logo alone, tighter spacing, and the tabs move to a bar at the bottom. */
 @media (max-width:760px){
-  .app{padding-left:12px;padding-right:12px}
-  header{gap:8px}
-  .brand{font-size:18px;gap:8px}
+  html{scroll-padding-bottom:calc(84px + env(safe-area-inset-bottom))}  /* keeps what gets focus clear of the bottom bar */
+  .app{padding-left:12px;padding-right:12px;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+  header{gap:8px;flex-wrap:nowrap}
+  header .brand-name{display:none}
+  .sync{flex:1;min-width:0;text-align:right;font-size:11.5px;line-height:1.2}
+  .viewbar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--panel);border-top:1px solid var(--line);padding:8px max(8px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+  .viewbar .seg{flex:1;min-width:0;background:none;padding:0}
+  .viewbar .seg button{flex:1;min-width:0;min-height:44px;padding:0 2px;white-space:nowrap}
+  .viewbar .seg button[aria-current=page]{background:var(--chip);box-shadow:none}
+  .fab{width:44px;height:44px;border-radius:12px}
+  .toast{bottom:calc(76px + env(safe-area-inset-bottom))}
+  .tmain{flex-direction:column;align-items:flex-start;gap:6px}
+  .tmain .cbody{align-self:stretch}
   .iconbtn{width:36px;height:36px}
   .seg button{padding:7px 8px;font-size:13px}
   .sync.quiet{display:none}  /* on phones the header only says something while saving or when saving fails */
@@ -313,6 +345,12 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
   .row .rowside{width:100%;display:flex;justify-content:space-between;align-items:center;padding-left:32px}
   .cact .hide-m{display:none}
 }
+/* A save error is too long to share the row on a narrow phone, so it takes a line of its own. */
+@media (max-width:400px){
+  .persona-seg svg{display:none}
+  header:has(.sync.bad){flex-wrap:wrap}
+  .sync.bad{order:1;flex-basis:100%;text-align:left}
+}
 @media (min-width:761px){ .row .rowside{display:flex;gap:12px;align-items:center} }
 /* The smallest phones (320px): tighter still, after the general phone rules so these win. */
 @media (max-width:340px){ .app{padding-left:8px;padding-right:8px} header{gap:5px} .seg button{padding:6px 6px;font-size:12.5px} .iconbtn{width:34px;height:34px} }
@@ -323,24 +361,30 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
   <header>
     <div class="brand"><div class="logo"><i></i><i></i><i></i><i></i></div><span class="brand-name">Quadrant</span></div>
     <div class="seg persona-seg" role="group" aria-label="Persona">
+      <button data-persona="" aria-pressed="false" hidden>All</button>
       <button data-persona="work" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg>Work</button>
       <button data-persona="personal" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-5h4v5"/></svg>Personal</button>
     </div>
-    <div class="seg" role="tablist">
-      <button id="vMatrix" class="on">Matrix</button>
-      <button id="vGoals">Goals</button>
-      <button id="vList">All tasks</button>
-    </div>
+    <nav class="viewbar" aria-label="Views">
+      <div class="seg">
+        <button id="vToday">Today</button>
+        <button id="vMatrix">Matrix</button>
+        <button id="vGoals">Goals</button>
+        <button id="vList">All tasks</button>
+      </div>
+      <button class="fab" id="fab" aria-label="Add task">+</button>
+    </nav>
     <span class="sync" id="syncStatus" aria-live="polite"></span>
     <button class="iconbtn" id="themeBtn"></button>
     <button class="iconbtn" id="moreBtn" aria-label="More">⋯</button>
   </header>
-  <nav class="boards" id="boards"></nav>
-  <button class="otherline" id="otherPersona"></button>
-  <button class="otherline donebtn" id="doneLog" hidden></button>
+  <div class="subbar">
+    <nav class="boards" id="boards"></nav>
+    <button class="otherline" id="otherPersona"></button>
+    <button class="otherline" id="doneLog" hidden></button>
+  </div>
   <main id="main"></main>
 </div>
-<button class="fab" id="fab" aria-label="Add task">+</button>
 
 <div class="scrim" id="scrim"><div class="sheet" id="sheet"></div></div>
 <div class="menu" id="menu"></div>
@@ -359,6 +403,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
   </form>
 </div>
 <script src="sync.js"></script>
+<script src="routes.js"></script>
 <script src="goals.js"></script>
 <script src="today.js"></script>
 <script src="dictation.js"></script>

@@ -29,8 +29,8 @@ function daysLeftText(targetDate){
   return `${plural(days, "day")} left`;
 }
 
-function goalOptionsHTML(selectedId){
-  const choices = personaGoals().filter(g => !g.done || g.id === selectedId);
+function goalOptionsHTML(selectedId, {allPersonas = false} = {}){
+  const choices = (allPersonas ? S.goals : personaGoals()).filter(g => !g.done || g.id === selectedId);
   return `<option value="">No goal</option>` + choices.map(g =>
     `<option value="${esc(g.id)}" ${g.id === selectedId ? "selected" : ""}>${esc(g.title)} (${esc(board(g.boardId)?.name ?? "")})</option>`).join("");
 }
