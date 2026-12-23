@@ -17,12 +17,6 @@ const newTask = fields => ({id:uid(), notes:"", date:"", time:"", dur:30, done:f
   ...QuadrantSync.reminderDefaults(fields.q), ...fields});
 // Reminders the owner never changed follow the task to its new quadrant.
 const moveTask = (t, q) => Object.assign(t, QuadrantSync.followQuadrant(t, q));
-// A task can only belong to a goal in its own matrix, so moving it to another matrix unlinks it.
-function moveToBoard(t, boardId){
-  t.boardId = boardId;
-  const goal = S.goals.find(g => g.id === t.goalId);
-  if (goal && goal.boardId !== boardId){ t.goalId = ""; t.stageId = ""; }
-}
 // Ticking a repeating task records a practice session and moves it to its next date instead of finishing it.
 function toggleDone(t){
   if (t.repeat && !t.done){
@@ -398,7 +392,7 @@ async function openNotifications(){
     <div class="nsec"><h3>Phone notifications</h3><p>${esc(phone.text)}</p>
       ${phone.actions.length ? `<div class="btns">${phone.actions.map(a=>`<button class="btn ${a.primary?"primary":""}" id="${a.id}">${esc(a.label)}</button>`).join("")}</div>` : ""}</div>
     <div class="nsec"><h3>Email</h3><p>${esc(email)}</p></div>
-    <div class="nsec"><h3>Google Calendar</h3><p>The 📆 button on a task adds it to Google Calendar, which alerts you with your calendar's default notification. Reminder emails include the same link.</p></div>
+    <div class="nsec"><h3>Google Calendar</h3><p>Open a task and choose 📆 Google Calendar to add it, which alerts you with your calendar's default notification. Reminder emails include the same link.</p></div>
     <div class="nsec"><h3>Reminders for new tasks</h3><p>Each quadrant starts tasks with its own reminder. Moving a task brings the new quadrant's reminder unless you changed it.</p>${quadrantLegend()}</div>
     <div class="btns"><button class="btn primary" id="nClose">Done</button></div>`;
   phone.actions.forEach(a => { $("#"+a.id).onclick = async () => {
@@ -1005,43 +999,54 @@ $("#scrim").addEventListener("mousedown", e=>{ if (e.target.id==="scrim") closeS
 document.addEventListener("keydown", e=>{ if (e.key==="Escape"){ closeSheet(); closeMenu(); } });
 
 /* ---------- Menus ---------- */
+function menuRowButtonHTML({text, name, pressed, disabled, style, fn}, actionAttr){
+  const state = [pressed === undefined ? "" : `aria-pressed="${pressed}"`, disabled ? "disabled" : "", style ? `style="${style}"` : ""];
+  return `<button type="button" ${actionAttr(fn)} aria-label="${name}" title="${name}" ${state.join(" ")}>${text}</button>`;
+}
+function menuRowHTML({label, buttons}, actionAttr){
+  const buttonsHTML = buttons.map(button => menuRowButtonHTML(button, actionAttr)).join("");
+  return `<div class="mrow" role="group" aria-label="${label}"><span aria-hidden="true">${label}</span><div>${buttonsHTML}</div></div>`;
+}
+// An item is "-" for a divider, a labelled row of buttons, or a single text button.
+function menuItemHTML(item, actionAttr){
+  if (item === "-") return `<hr style="border:0;border-top:1px solid var(--line);margin:4px 0">`;
+  if (item.buttons) return menuRowHTML(item, actionAttr);
+  return `<button ${actionAttr(item.fn)} ${item.color?`style="color:${item.color}"`:""}>${item.label}</button>`;
+}
 function openMenu(anchor, items){
-  const m = $("#menu");
-  m.innerHTML = items.map((it,i)=> it==="-" ? `<hr style="border:0;border-top:1px solid var(--line);margin:4px 0">` : it.href ? `<a data-i="${i}" href="${esc(it.href)}" target="_blank" rel="noopener" style="display:block;padding:9px 12px;border-radius:8px;font-size:14px;color:inherit;text-decoration:none">${it.label}</a>` : `<button data-i="${i}" ${it.color?`style="color:${it.color}"`:""}>${it.label}</button>`).join("");
+  const m = $("#menu"), actions = [];
+  const actionAttr = fn => `data-i="${actions.push(fn)-1}"`;
+  m.innerHTML = items.map(item => menuItemHTML(item, actionAttr)).join("");
   m.classList.add("open");
   const r = anchor.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
   m.style.left = Math.max(8, Math.min(innerWidth-mw-8, r.right-mw))+"px";
   m.style.top = (r.bottom+mh+8 > innerHeight ? Math.max(8, r.top-mh-4) : r.bottom+4)+"px";
-  m.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ closeMenu(); items[+b.dataset.i].fn?.(); });
+  m.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ closeMenu(); actions[+b.dataset.i](); });
 }
 function closeMenu(){ $("#menu").classList.remove("open"); }
 document.addEventListener("click", e=>{ if (!e.target.closest("#menu, [data-act=menu], [data-act=status], #moreBtn, [data-board], [data-opens-menu]")) closeMenu(); });
 
-// Tracking is opt-in per task, and never for a repeating one.
-function progressMenuItems(t){
-  if (t.status) return [{label:"Stop tracking", fn:()=>{ Object.assign(t, QuadrantSync.setStatus(t, "", "", Date.now())); render(); toast("Progress no longer tracked"); }}];
-  if (t.repeat) return [];
-  return [{label:"Track progress", fn:()=>{ Object.assign(t, QuadrantSync.setStatus(t, t.done ? "done" : "todo", "", Date.now())); render(); toast("Tracking progress"); }}];
+function quadrantRow(t){
+  return {label:"Quadrant", buttons:[1,2,3,4].map(n=>({
+    text:n, name:`${n} · ${Q[n].name}`, pressed:t.q===n, style:`--qc:${Q[n].c};--qs:${Q[n].s}`,
+    fn:()=>{ if (t.q===n) return; moveTask(t, n); render(); toast(`Moved to ${Q[n].name}`); },
+  }))};
 }
-function reorderMenuItems(t){
-  const peers = QuadrantSync.quadrantPeers(S.tasks, t), at = peers.indexOf(t);
-  const item = (label, direction) => ({label, fn:()=>{ S.tasks = QuadrantSync.moveWithinQuadrant(S.tasks, t.id, direction); render(); }});
-  const items = [];
-  if (at > 0) items.push(item("↑ Move to top","top"), item("↑ Move up","up"));
-  if (at >= 0 && at < peers.length-1) items.push(item("↓ Move down","down"));
-  return items.length ? ["-", ...items] : [];
+const ORDER_MOVES = [
+  {direction:"top", text:"Top", name:"Move to top"},
+  {direction:"up", text:"Up", name:"Move up"},
+  {direction:"down", text:"Down", name:"Move down"},
+];
+// Every move is always listed, so the buttons never change place.
+function orderRow(t){
+  const possible = QuadrantSync.possibleMoves(S.tasks, t);
+  return {label:"Order", buttons:ORDER_MOVES.map(({direction, text, name})=>({
+    text, name, disabled:!possible.includes(direction),
+    fn:()=>{ S.tasks = QuadrantSync.moveWithinQuadrant(S.tasks, t.id, direction); render(); },
+  }))};
 }
 function taskMenu(anchor, t){
-  const moves = [1,2,3,4].filter(n=>n!==t.q).map(n=>({label:`Move to ${Q[n].name}`, color:Q[n].c, fn:()=>{moveTask(t, n); render(); toast(`Moved to ${Q[n].name}`);} }));
-  const others = personaBoards().filter(b=>b.id!==t.boardId).map(b=>({label:`Move to “${esc(b.name)}”`, fn:()=>{moveToBoard(t, b.id); render(); toast(`Moved to ${b.name}`);} }));
-  openMenu(anchor, [
-    {label:"✏️ Edit", fn:()=>openEditor(t)},
-    ...progressMenuItems(t),
-    {label:"📆 Add to Google Calendar", href:gcalUrl(t)},
-    {label:"⬇ Download .ics", fn:()=>downloadICS([t])},
-    ...reorderMenuItems(t), "-", ...moves, ...(others.length?["-",...others]:[]),
-    "-", {label:"🗑 Delete", color:"var(--q1)", fn:()=>removeTask(t.id)},
-  ]);
+  openMenu(anchor, [quadrantRow(t), orderRow(t), "-", {label:"🗑 Delete", color:"var(--q1)", fn:()=>removeTask(t.id)}]);
 }
 function boardMenu(anchor, b){
   openMenu(anchor, [
@@ -1188,7 +1193,7 @@ $("#main").addEventListener("dragend", e=>{ e.target.closest?.(".card")?.classLi
 $("#main").addEventListener("dragover", e=>{ const q=e.target.closest(".quad"); if (!q||!dragId) return; e.preventDefault(); document.querySelectorAll(".quad.over").forEach(x=>x!==q&&x.classList.remove("over")); q.classList.add("over"); });
 $("#main").addEventListener("drop", e=>{ const q=e.target.closest(".quad"); if (!q||!dragId) return; e.preventDefault(); const t=task(dragId); const n=+q.dataset.q; if (t && t.q!==n){ moveTask(t, n); toast(`Moved to ${Q[n].name}`); } dragId=null; render(); });
 
-/* Touch: long-press a card to open the move menu */
+/* Touch: long-press a card to open the task menu */
 let lp;
 $("#main").addEventListener("touchstart", e=>{ const c=e.target.closest(".card"); if (!c||e.target.closest("button")) return; lp=setTimeout(()=>{ navigator.vibrate?.(15); taskMenu(c, task(c.dataset.id)); }, 480); }, {passive:true});
 ["touchend","touchmove","touchcancel"].forEach(ev=>$("#main").addEventListener(ev, ()=>clearTimeout(lp), {passive:true}));

@@ -39,6 +39,14 @@ const QuadrantSync = (() => {
   // The open tasks a task is ordered against: same matrix and quadrant, in saved order (the order the matrix shows).
   const quadrantPeers = (tasks, task) => tasks.filter(t => t.boardId === task.boardId && t.q === task.q && !t.done);
 
+  // The directions moveWithinQuadrant can take a task; none for a done task, which has no place among its peers.
+  function possibleMoves(tasks, task) {
+    const peers = quadrantPeers(tasks, task);
+    const at = peers.indexOf(task);
+    if (at < 0) return [];
+    return [...(at > 0 ? ["top", "up"] : []), ...(at < peers.length - 1 ? ["down"] : [])];
+  }
+
   // Returns a new list with the task moved to the top of its quadrant, or one place up or down among its peers.
   // Tasks of other matrices and quadrants, and done tasks, keep their relative order.
   function moveWithinQuadrant(tasks, id, direction) {
@@ -331,5 +339,5 @@ const QuadrantSync = (() => {
     };
   }
 
-  return { createSync, normalizeData, reminderDefaults, followQuadrant, quadrantPeers, moveWithinQuadrant, recordSession, PERSONA_IDS, defaultPersonas, REPEATS, STATUSES, STATUS_LABELS, setStatus, setDone, Unauthorized };
+  return { createSync, normalizeData, reminderDefaults, followQuadrant, quadrantPeers, moveWithinQuadrant, possibleMoves, recordSession, PERSONA_IDS, defaultPersonas, REPEATS, STATUSES, STATUS_LABELS, setStatus, setDone, Unauthorized };
 })();

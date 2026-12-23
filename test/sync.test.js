@@ -443,3 +443,18 @@ test("moveWithinQuadrant leaves the list alone when there is nowhere to move", (
   }
   assert.notEqual(same("a", "up"), tasks, "returns a new array");
 });
+
+test("possibleMoves lists the directions a task can go within its quadrant", () => {
+  const QuadrantSync = loadSync();
+  const t = (id, extra = {}) => ({ id, boardId: "b1", q: 1, done: false, ...extra });
+  const [first, middle, last] = [t("a"), t("b"), t("c")];
+  const done = t("d", { done: true });
+  const tasks = [first, middle, done, t("x", { q: 2 }), last];
+  const moves = (list, task) => plain(QuadrantSync.possibleMoves(list, task));
+
+  assert.deepEqual(moves([first, done], first), [], "only open task of its quadrant");
+  assert.deepEqual(moves(tasks, first), ["down"]);
+  assert.deepEqual(moves(tasks, middle), ["top", "up", "down"]);
+  assert.deepEqual(moves(tasks, last), ["top", "up"]);
+  assert.deepEqual(moves(tasks, done), []);
+});

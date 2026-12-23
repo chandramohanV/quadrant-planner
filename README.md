@@ -3,7 +3,7 @@
 A fast, installable Eisenhower-matrix planner that works on desktop and mobile. It has no build step and no runtime dependencies. Inspired by eisenapp, dcyde and EisenhowerMatrixPlanner.
 
 ## Features
-- **4-quadrant matrix**: Do first, Schedule, Delegate, Eliminate. Drag cards between quadrants on desktop, or long-press / ⋮ on mobile.
+- **4-quadrant matrix**: Do first, Schedule, Delegate, Eliminate. Drag cards between quadrants on desktop. A card's menu (⋮, or long-press on mobile) moves it in one tap to another quadrant or to the top, up or down within its quadrant, and deletes it (with Undo).
 - **Multiple matrices** (Personal, Work, Side project…). You can create, rename, duplicate and delete them.
 - **All tasks view**: every task in one list, grouped by quadrant or flat, with filters for matrix and status, search, and per-row quadrant switching.
 - **Google Calendar**: one tap opens a prefilled Google Calendar event (timed, or all-day if no time is set). `.ics` export works with Apple Calendar and Outlook.
