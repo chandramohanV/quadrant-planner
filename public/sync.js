@@ -354,5 +354,10 @@ const QuadrantSync = (() => {
     };
   }
 
-  return { createSync, normalizeData, reminderDefaults, followQuadrant, quadrantPeers, moveWithinQuadrant, possibleMoves, splitDone, restoreTasks, recordSession, PERSONA_IDS, defaultPersonas, REPEATS, STATUSES, STATUS_LABELS, setStatus, setDone, Unauthorized };
+  // JSON with every object's keys sorted, so that equal content reads the same.
+  const canonicalJson = value => JSON.stringify(value, (key, v) =>
+    (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v));
+  const sameData = (a, b) => canonicalJson(a) === canonicalJson(b);
+
+  return { sameData, createSync, normalizeData, reminderDefaults, followQuadrant, quadrantPeers, moveWithinQuadrant, possibleMoves, splitDone, restoreTasks, recordSession, PERSONA_IDS, defaultPersonas, REPEATS, STATUSES, STATUS_LABELS, setStatus, setDone, Unauthorized };
 })();

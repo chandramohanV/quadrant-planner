@@ -38,7 +38,7 @@ const TodayRules = (() => {
 
   const tileTitles = (tasks, limit = 4) => ({ shown: tasks.slice(0, limit), moreCount: Math.max(0, tasks.length - limit) });
 
-  return { groupTasks, countLeft, tileTitles };
+  return { groupTasks, countLeft, tileTitles, isStarted };
 })();
 
 /* ---------- Today page ---------- */
@@ -110,7 +110,7 @@ function sideMatrixHTML(listedIds){
   const tiles = [1,2,3,4].map(q => {
     const inQuadrant = quadrantTasks(open, q);
     const elsewhere = inQuadrant.filter(t => !listedIds.has(t.id));
-    return tileHTML(q, elsewhere, {inTodayCount: inQuadrant.length - elsewhere.length});
+    return tileHTML(q, elsewhere, {inTodayCount: inQuadrant.length - elsewhere.length, action:"Open matrix"});
   }).join("");
   return `<select id="sideMatrix" aria-label="Matrix">${boardOptionsHTML(boardId, {allPersonas:true})}</select><div class="tiles">${tiles}</div>`;
 }
@@ -139,13 +139,6 @@ function restoreTodayAddSelection(selection){
 
 const todayTaskFields = (boardId, title) => ({boardId, q: SCHEDULE_QUADRANT, title, date: today()});
 
-// A task added on Today can land in the persona the filter hides, so say where it went.
-function addedMessage(t){
-  const b = board(t.boardId);
-  const isHidden = S.view === "today" && S.todayPersona && b && b.persona !== S.todayPersona;
-  return isHidden ? `Added to ${b.name}` : "Task added";
-}
-
 function addTodayTask(){
   const title = todayDraft.trim(); if (!title) return;
   const boardId = todayTargetBoardId(); if (!boardId) return toast("Add a matrix first");
@@ -153,7 +146,7 @@ function addTodayTask(){
   S.tasks.push(added);
   todayDraft = "";
   render();
-  const message = addedMessage(added);
+  const message = savedMessage(added, {isNew:true});
   if (message !== "Task added") toast(message);  // a task that shows up in the list needs no toast
   todayAddInput()?.focus();
 }

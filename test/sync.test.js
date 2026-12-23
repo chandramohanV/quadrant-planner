@@ -486,3 +486,11 @@ test("restoreTasks drops links to a goal or stage deleted in the meantime", () =
     doneTask("d1", { goalId: "g1", stageId: "s-gone" }), doneTask("d2", { goalId: "g-gone", stageId: "s1" })]);
   assert.deepEqual(plain(restored.map(t => [t.goalId, t.stageId])), [["g1", ""], ["", ""]]);
 });
+
+test("sameData compares content, whatever order the keys are in", () => {
+  const shown = { boards: [{ id: "b", name: "Home" }], tasks: [{ id: "t", q: 1, remindBy: ["phone"] }] };
+  const same = { tasks: [{ remindBy: ["phone"], q: 1, id: "t" }], boards: [{ name: "Home", id: "b" }] };
+  assert.equal(loadSync().sameData(shown, same), true);
+  assert.equal(loadSync().sameData(shown, { ...same, tasks: [{ id: "t", q: 2, remindBy: ["phone"] }] }), false);
+  assert.equal(loadSync().sameData(shown, { ...same, tasks: [] }), false);
+});

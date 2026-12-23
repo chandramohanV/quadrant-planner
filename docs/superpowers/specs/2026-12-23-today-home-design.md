@@ -32,7 +32,7 @@ https://claude.ai/artifact/NrGbhqmjUKPnTfbJyw6wjy.
 ## Matrix
 
 - **Phone (760 px and narrower):** four tiles, 2 x 2, all visible on 390 x 844 without scrolling. A tile has number, name, count and
-  up to 4 titles, then "+N more". Tapping a tile opens that quadrant's full list (today's cards, menu, add box) at
+  up to 4 titles (6 when the window is at least 780 px high), then "+N more". Tapping a tile opens that quadrant's full list (today's cards, menu, add box) at
   `/work/q1` … `/work/q4`, with "← All quadrants"; the phone's Back button also returns.
 - **Computer:** the four quadrants fill the window height and scroll inside themselves. No page scroll at 1280 x 800.
 - **In flight** is one closed line ("1 in progress · 1 blocked") that opens on tap and stays as left on that device.

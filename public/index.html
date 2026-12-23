@@ -138,10 +138,16 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .tlate{margin-right:5px;color:var(--blocked);font-weight:700}
 .tilerest{color:var(--muted);font-size:13px;line-height:18px}
 /* One line: a true ellipsis, so an unbroken title isn't pushed out of sight, and Blocked shrinks to a mark to leave it room. */
-@media (max-height:719px){
-  .ttitle{display:block;white-space:nowrap;text-overflow:ellipsis}
-  .ttitle .status.s-blocked{width:14px;margin-top:2px;padding:0;background:var(--blocked);font-size:0}
-  .ttitle .status.s-blocked::after{content:"!";font-size:11px;line-height:14px;color:var(--panel)}
+.tile.oneline .ttitle{display:block;white-space:nowrap;text-overflow:ellipsis}
+.tile.oneline .status.s-blocked{width:14px;margin-top:2px;padding:0;background:var(--blocked);font-size:0}
+.tile.oneline .status.s-blocked::after{content:"!";font-size:11px;line-height:14px;color:var(--panel)}
+/* On a computer the quadrant's heading is one line, to leave the list more room; a long subtitle is cut, not wrapped. */
+@media (min-width:761px){
+  .quad .qhead{padding:8px 12px 2px;gap:8px}
+  .quad .qhead .qbadge{width:22px;height:22px;border-radius:7px;font-size:12px}
+  .qname{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;white-space:nowrap}
+  .qname .qtitle{flex:none;font-size:15px}
+  .qname .qsub{min-width:0;overflow:hidden;text-overflow:ellipsis}
 }
 .cbody{flex:1;min-width:0;cursor:pointer}
 .ct{font-size:15px;font-weight:500;line-height:1.3;overflow-wrap:anywhere}
@@ -183,6 +189,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
   .todaypage{display:grid;grid-template-columns:minmax(0,760px) minmax(0,400px);justify-content:center;align-items:start;gap:28px}
   .todaylist{width:100%}
   .todayside:not(:empty){display:flex;flex-direction:column;gap:10px;position:sticky;top:16px}
+  .todayside .tiles{grid-auto-rows:minmax(180px,1fr)}
   .todayside select{min-width:0;min-height:40px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:7px 12px}
 }
 .thead{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:4px 0 14px}
@@ -429,7 +436,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
       <button class="otherline" id="otherPersona"></button>
       <button class="otherline" id="doneLog" hidden></button>
     </div>
-    <button class="inflightline" id="inflightBtn" aria-expanded="false" aria-controls="flights" hidden></button>
+    <button class="inflightline" id="inflightBtn" aria-expanded="false" hidden></button>
   </div>
   <main id="main"></main>
 </div>

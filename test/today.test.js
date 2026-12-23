@@ -129,3 +129,12 @@ test("a tile lists the first four titles and counts the rest", () => {
   }
   assert.deepEqual(ids(titles(6).shown), ["t0", "t1", "t2", "t3"]);
 });
+
+test("a task is started when it is in progress or blocked", () => {
+  assert.deepEqual(["doing", "blocked", "todo", ""].map(status => TodayRules.isStarted(task("t", { status }))), [true, true, false, false]);
+});
+
+test("a tile can list more titles", () => {
+  const tile = TodayRules.tileTitles(Array.from({ length: 8 }, (_, i) => task(`t${i}`)), 6);
+  assert.deepEqual([tile.shown.length, tile.moreCount], [6, 2]);
+});

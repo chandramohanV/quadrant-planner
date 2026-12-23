@@ -96,6 +96,7 @@ function statusMenu(anchor, t){
   })));
 }
 const monthDay = iso => new Date(iso+"T00:00").toLocaleDateString(undefined, {month:"short", day:"numeric"});
+const isLate = t => !t.done && Boolean(t.date) && t.date < today();
 const shortDate = iso => (iso === today() ? "today" : new Date(iso+"T00:00").toLocaleDateString(undefined, {weekday:"short", month:"short", day:"numeric"}));
 function defaultState(){
   const b1 = {id:uid(), name:"Personal", persona:"personal"}, b2 = {id:uid(), name:"Work", persona:"work"};
@@ -188,9 +189,11 @@ async function submitLogin(){
     $("#loginBtn").disabled = false;
   }
 }
+// The server's data as the app holds it.
+const contentOf = remote => ({boards:remote.boards, tasks:remote.tasks, goals:remote.goals ?? [], personas:remote.personas ?? QuadrantSync.defaultPersonas()});
 function applyRemote(remote){
   sync.setBaseline(remote);
-  S.boards = remote.boards; S.tasks = remote.tasks; S.goals = remote.goals ?? []; S.personas = remote.personas ?? QuadrantSync.defaultPersonas();
+  Object.assign(S, contentOf(remote));
 }
 // An empty server gets this browser's old tasks if it has any, otherwise the sample matrices.
 function seedServer(remote){
@@ -230,11 +233,33 @@ const isUserEditing = () => {
   const typing = ["INPUT","TEXTAREA"].includes(el?.tagName) && el.type !== "password" && el.value !== "";
   return $("#scrim").classList.contains("open") || typing;
 };
+// A redraw between press and release would swallow the click, so it waits until the pointer is up.
+const CLICK_SETTLE_MS = 100;  // a tap's click can follow its release by a few milliseconds
+let isPointerHeld = false, isRefreshWaiting = false;
+let renderedDate = "";  // the day on screen, so that Today rolls over at midnight
+function holdPointer(){ isPointerHeld = true; }
+function releasePointer(){
+  isPointerHeld = false;
+  if (!isRefreshWaiting) return;
+  isRefreshWaiting = false;
+  setTimeout(refreshFromServer, CLICK_SETTLE_MS);
+}
+// A drag cancels its pointer but is still a press, until it ends or drops.
+let isDragging = false;
+addEventListener("pointerdown", holdPointer, true);
+addEventListener("dragstart", () => { isDragging = true; }, true);
+["pointerup","pointercancel","blur"].forEach(type => addEventListener(type, () => { if (!isDragging) releasePointer(); }, true));
+["dragend","drop"].forEach(type => addEventListener(type, () => { isDragging = false; releasePointer(); }, true));
 async function refreshFromServer(){
   if (document.hidden || !$("#login").hidden || !S.boards.length || sync.isDirty() || isUserEditing()) return;
   try {
     const remote = await sync.fetchState();
     if (sync.isDirty() || isUserEditing() || !remote.boards.length) return;
+    if (QuadrantSync.sameData(data(), contentOf(remote)) && renderedDate === today()){
+      sync.setBaseline({rev:remote.rev, ...data()});
+      return;
+    }
+    if (isPointerHeld){ isRefreshWaiting = true; return; }
     applyRemote(remote); render();
   } catch(err) {
     if (err instanceof QuadrantSync.Unauthorized){ sync.clearToken(); showLogin("You've been signed out. Sign in again."); }
@@ -693,10 +718,11 @@ function makeCurrentMatrix(id){
   switchPersona(persona);
   S.active = id;
 }
-// Another matrix starts from its four tiles.
+// The one way on after the matrix on show has changed: another matrix starts from its tiles, at an address that says so.
+const showActiveMatrix = () => (S.quad ? leaveQuadrant() : render());
 function openMatrix(id){
   S.active = id;
-  S.quad ? leaveQuadrant() : render();
+  showActiveMatrix();
 }
 window.addEventListener("popstate", () => { applyRoute(); if (S.boards.length) render(); });
 // On Today the switch filters the page (All, Work or Personal); elsewhere it opens the other persona's page.
@@ -755,10 +781,9 @@ function metaTags(t, showBoard, {showGoal = true, showDay = true} = {}){
   if (goal) out.push(`<span class="tag goaltag">🎯 ${esc(goal.title)}</span>`);
   if (t.repeat) out.push(`<span class="tag" title="${esc(REPEAT_LABELS[t.repeat])}, ${t.doneCount} sessions">🔁 ${t.streak ? `🔥 ${t.streak}` : esc(REPEAT_LABELS[t.repeat])}</span>`);
   if (t.date){
-    const late = !t.done && t.date < today();
     const day = t.date===today() ? "Today" : monthDay(t.date);
     const when = [showDay ? day : "", esc(t.time)].filter(Boolean).join(", ");
-    if (when) out.push(`<span class="tag ${late?"late":""}">${when}</span>`);
+    if (when) out.push(`<span class="tag ${isLate(t)?"late":""}">${when}</span>`);
   }
   if (hasReminder(t)) out.push(`<span class="tag" title="${esc(reminderSummary(t))}">🔔</span>`);
   if (t.notes) out.push(`<span class="tag">📝</span>`);
@@ -783,12 +808,16 @@ function renderBoards(){
 }
 // The stylesheet's phone breakpoint: there the matrix is four tiles that open one quadrant at a time.
 const phoneScreen = matchMedia("(max-width:760px)");
-phoneScreen.addEventListener("change", () => { if (S.boards.length) render(); });
+// Tiles hold more on a tall window, and a line per title on a low one.
+const tallScreen = matchMedia("(min-height:780px)");
+const lowScreen = matchMedia("(max-height:719px)");
+[phoneScreen, tallScreen, lowScreen].forEach(screen => screen.addEventListener("change", () => { if (S.boards.length) render(); }));
+const TILE_TITLES = 4, TALL_TILE_TITLES = 6;
 const isOneQuadrantPage = () => phoneScreen.matches && Boolean(S.quad);
 const activeMatrixTasks = () => S.tasks.filter(t=>t.boardId===S.active && isInMatrix(t));
 // Saved order (see moveWithinQuadrant); undo-window tasks last.
 const quadrantTasks = (tasks, q) => tasks.filter(t=>t.q===q).sort((a,b)=>a.done-b.done);
-const flyingTasks = () => activeMatrixTasks().filter(t => t.status === "doing" || t.status === "blocked");
+const flyingTasks = () => activeMatrixTasks().filter(TodayRules.isStarted);
 
 // One closed line for the tasks in progress or blocked, so they're seen without hunting through the quadrants.
 function renderInflightButton(){
@@ -796,6 +825,8 @@ function renderInflightButton(){
   const flying = S.view === "matrix" && !isOneQuadrantPage() ? flyingTasks() : [];
   button.hidden = !flying.length;
   button.setAttribute("aria-expanded", String(S.inflightOpen));
+  // the chips it controls exist only while it is open
+  S.inflightOpen && flying.length ? button.setAttribute("aria-controls", "flights") : button.removeAttribute("aria-controls");
   const counts = [["doing", "in progress"], ["blocked", "blocked"]]
     .map(([status, label]) => [flying.filter(t => t.status === status).length, label]);
   button.textContent = counts.filter(([count]) => count).map(([count, label]) => `${count} ${label}`).join(" · ");
@@ -815,18 +846,19 @@ function flightChipHTML(t){
 }
 const quadrantStyle = q => `--qc:${Q[q].c};--qs:${Q[q].s}`;
 function tileTitleHTML(t){
-  const status = t.status === "doing" || t.status === "blocked" ? `<span class="status s-${t.status}">${statusFaceHTML(t)}</span>` : "";
-  const late = t.date && t.date < today() ? `<span class="tlate">${monthDay(t.date)}</span>` : "";
+  const status = TodayRules.isStarted(t) ? `<span class="status s-${t.status}">${statusFaceHTML(t)}</span>` : "";
+  const late = isLate(t) ? `<span class="tlate">${monthDay(t.date)}</span>` : "";
   return `<span class="ttitle">${status}${late}${esc(t.title)}</span>`;
 }
 // A quadrant in brief; inTodayCount stands for open tasks that are listed elsewhere on the page.
-function tileHTML(q, tasks, {inTodayCount = 0} = {}){
+function tileHTML(q, tasks, {inTodayCount = 0, limit = TILE_TITLES, action = "Open list"} = {}){
   const open = tasks.filter(t => !t.done);
-  const {shown, moreCount} = TodayRules.tileTitles(open);
+  const {shown, moreCount} = TodayRules.tileTitles(open, limit);
+  const isOneLine = lowScreen.matches || shown.length > TILE_TITLES;
   const count = open.length + inTodayCount;
   const rest = [moreCount ? `+${moreCount} more` : "", inTodayCount ? `+${inTodayCount} in Today` : ""].filter(Boolean).join(" · ");
   const inToday = inTodayCount ? `, ${inTodayCount} in Today` : "";
-  return `<button type="button" class="tile" data-tile="${q}" style="${quadrantStyle(q)}" aria-label="${Q[q].name}, ${count} open${inToday}. Open list">
+  return `<button type="button" class="tile ${isOneLine ? "oneline" : ""}" data-tile="${q}" style="${quadrantStyle(q)}" aria-label="${Q[q].name}, ${count} open${inToday}. ${action}">
     <span class="tilehead"><span class="qbadge">${q}</span><span class="qtitle">${Q[q].name}</span><span class="tilecount">${count}</span></span>
     ${shown.map(tileTitleHTML).join("")}${rest ? `<span class="tilerest">${rest}</span>` : ""}
   </button>`;
@@ -836,12 +868,15 @@ function quadrantHTML(q, tasks){
   const open = list.filter(t=>!t.done).length;
   const key = esc(`${S.active}/${q}`);  // lets a re-render keep this list's scroll position and typed text
   return `<section class="quad" data-q="${q}" style="${quadrantStyle(q)}">
-    <div class="qhead"><div class="qbadge">${q}</div><div><div class="qtitle">${Q[q].name}</div><div class="qsub">${Q[q].sub}</div></div><span class="qcount">${open}</span></div>
+    <div class="qhead"><div class="qbadge">${q}</div><div class="qname"><div class="qtitle">${Q[q].name}</div><div class="qsub">${Q[q].sub}</div></div><span class="qcount">${open}</span></div>
     <div class="qlist" data-keep="${key}">${list.length? list.map(t=>cardHTML(t)).join("") : `<div class="empty">Drop or add tasks here</div>`}</div>
     <form class="qadd" data-q="${q}" data-keep="${key}"><input placeholder="+ Add a task" enterkeyhint="done" aria-label="Quick add"></form>
   </section>`;
 }
-const tilesHTML = tasks => `<div class="tiles">${[1,2,3,4].map(q => tileHTML(q, quadrantTasks(tasks, q))).join("")}</div>`;
+function tilesHTML(tasks){
+  const limit = tallScreen.matches ? TALL_TILE_TITLES : TILE_TITLES;
+  return `<div class="tiles">${[1,2,3,4].map(q => tileHTML(q, quadrantTasks(tasks, q), {limit})).join("")}</div>`;
+}
 const oneQuadrantHTML = tasks => `<button class="backlink" data-all-quadrants>← All quadrants</button>
   <div class="matrix solo">${quadrantHTML(S.quad, tasks)}</div>`;
 const fullMatrixHTML = tasks => `<div class="axis"><i></i><span>Urgent</span><span>Not urgent</span></div>
@@ -875,6 +910,14 @@ function restoreQuadrantState(kept){
     input.value = value;
     if (selection){ input.focus(); input.setSelectionRange(...selection); }
   }
+}
+// Keeps focus with the tiles: from a tile to the way back, and from there to the tile it came from.
+function focusedTileQuadrant(){
+  const el = document.activeElement?.closest("#main [data-tile], #main [data-all-quadrants]");
+  return el ? el.dataset.tile ?? $("#main .quad").dataset.q : null;
+}
+function restoreTileFocus(q){
+  if (q) ($("#main [data-all-quadrants]") ?? $(`#main [data-tile="${q}"]`))?.focus();
 }
 function cardHTML(t){
   return `<div class="card ${t.done?"done":""}" draggable="true" data-id="${esc(t.id)}">
@@ -929,6 +972,8 @@ function renderList(){
 function render(){
   const addBoxSelection = todayAddSelection();
   const quadrantState = keptQuadrantState();
+  const tileFocus = focusedTileQuadrant();
+  renderedDate = today();
   resolveActive();
   if (S.listBoard!=="all" && !personaBoardIds().has(S.listBoard)) S.listBoard = "all";
   renderHeader(); renderOtherPersona(); renderDoneButton(); renderInflightButton();
@@ -939,6 +984,7 @@ function render(){
   // after the mic, which moves a box and so drops its focus
   restoreTodayAddSelection(addBoxSelection);
   restoreQuadrantState(quadrantState);
+  restoreTileFocus(tileFocus);
   save();
 }
 
@@ -953,6 +999,14 @@ function attachQuickAddMics(){
 }
 
 /* ---------- Task editor ---------- */
+// A task can be saved out of sight: in the persona Today's filter hides, or outside the one quadrant a phone shows.
+function savedMessage(t, {isNew}){
+  const b = board(t.boardId);
+  const isHiddenOnToday = isNew && S.view === "today" && S.todayPersona && b?.persona !== S.todayPersona;
+  const isAnotherMatrix = isOneQuadrantPage() && t.boardId !== S.active;
+  if (b && (isHiddenOnToday || isAnotherMatrix)) return `${isNew ? "Added to" : "Saved in"} ${b.name}`;
+  return isNew ? "Task added" : "Saved";
+}
 // presets fill a new task, e.g. its goal and stage when it's added from a goal. onCommit runs once the task is stored.
 // Opened on Today, the Matrix and Goal lists cover both personas.
 function openEditor(t, presets = {}, {onCommit} = {}){
@@ -1065,12 +1119,13 @@ function openEditor(t, presets = {}, {onCommit} = {}){
   const commit = () => {
     collect(); if (!t.title){ $("#fTitle").focus(); toast("Give the task a name"); return false; }
     const i = S.tasks.findIndex(x=>x.id===t.id); i>=0 ? S.tasks[i]=t : S.tasks.push(t);
-    if (S.view==="matrix") S.active = t.boardId;
+    // One quadrant open on a phone stays put; the toast says where the task went.
+    if (S.view==="matrix" && !isOneQuadrantPage()) S.active = t.boardId;
     onCommit?.();
     return true;
   };
   $("#fCancel").onclick = closeSheet;
-  $("#fSave").onclick = () => { if (commit()){ closeSheet(); render(); toast(isNew ? addedMessage(t) : "Saved"); } };
+  $("#fSave").onclick = () => { if (commit()){ closeSheet(); render(); toast(savedMessage(t, {isNew})); } };
   $("#fGcal").onclick = e => { if (!commit()){ e.preventDefault(); return; } e.currentTarget.href = gcalUrl(t); render(); toast("Opening Google Calendar…"); };
   $("#fIcs").onclick = () => { if (commit()){ render(); downloadICS([t]); } };
   if (!isNew) $("#fDel").onclick = () => removeTask(t.id, true);
@@ -1225,8 +1280,7 @@ function duplicateBoard(b){
   const copy = {id:uid(), name:b.name+" copy", persona:b.persona};
   S.boards.push(copy);
   S.tasks.filter(t=>t.boardId===b.id && !t.done).forEach(t=>S.tasks.push({...t, id:uid(), boardId:copy.id, goalId:"", stageId:"", doneAt:0}));
-  S.active = copy.id;
-  render();
+  openMatrix(copy.id);
 }
 function clearCompleted(b){
   const {kept, cleared} = QuadrantSync.splitDone(S.tasks, b.id);
@@ -1240,9 +1294,10 @@ async function deleteBoard(id){
   const goalCount = S.goals.filter(g=>g.boardId===id).length;
   const goalsNote = goalCount ? `, ${goalCount} goal${goalCount===1?"":"s"}` : "";
   if (!await askConfirm("Delete matrix?", `“${b.name}” and its ${S.tasks.filter(t=>t.boardId===id).length} tasks${goalsNote} will be removed. ${RESTORE_HINT}`)) return;
+  const wasShown = id===S.active;
   S.boards=S.boards.filter(x=>x.id!==id); S.tasks=S.tasks.filter(t=>t.boardId!==id); S.goals=S.goals.filter(g=>g.boardId!==id);
   S.personas.forEach(p=>{ if (p.defaultBoardId===id) p.defaultBoardId=""; });  // the server refuses a default that no longer exists
-  render();
+  wasShown ? showActiveMatrix() : render();
 }
 
 /* ---------- Persona settings ---------- */
@@ -1296,9 +1351,11 @@ function openPersonaSettings(){
 }
 function moveBoardToPersona(b, target){
   S.personas.forEach(p => { if (p.id === b.persona && p.defaultBoardId === b.id) p.defaultBoardId = ""; });
+  const wasShown = b.id === S.active;
   b.persona = target;
-  S.active = null;  // the view moves to another matrix of this persona
-  render(); toast(`Moved to ${PERSONA_LABELS[target]}`);
+  if (wasShown) S.active = null;  // the view moves to another matrix of this persona
+  wasShown ? showActiveMatrix() : render();
+  toast(`Moved to ${PERSONA_LABELS[target]}`);
 }
 
 /* ---------- Data & backups ---------- */
