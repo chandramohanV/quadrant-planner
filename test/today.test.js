@@ -11,7 +11,7 @@ const TODAY = "2026-12-23";
 const YESTERDAY = "2026-12-22";
 const TOMORROW = "2026-12-24";
 const task = (id, fields = {}) => ({ id, q: 1, date: "", time: "", status: "", done: false, ...fields });
-const group = (tasks, keepDone) => TodayRules.groupTasks(tasks, TODAY, keepDone);
+const group = (tasks, statusBeforeDone) => TodayRules.groupTasks(tasks, TODAY, statusBeforeDone);
 // Arrays created inside the vm context have that context's prototype; copy the ids out before comparing.
 const ids = tasks => Array.from(tasks, t => t.id);
 const idsByGroup = groups => ({
@@ -22,14 +22,15 @@ const idsByGroup = groups => ({
 });
 const nothing = { overdue: [], today: [], inProgress: [], makeTimeFor: [] };
 
-test("overdue is sorted by date then time, and later dates are in no group", () => {
+test("overdue is sorted by date then time, untimed last, and later dates are in no group", () => {
   const groups = group([
+    task("late-untimed", { date: YESTERDAY }),
     task("late-afternoon", { date: YESTERDAY, time: "16:00" }),
     task("tomorrow", { date: TOMORROW, q: 2 }),
     task("late-morning", { date: YESTERDAY, time: "08:00" }),
     task("oldest", { date: "2026-11-30", time: "23:00" }),
   ]);
-  assert.deepEqual(idsByGroup(groups), { ...nothing, overdue: ["oldest", "late-morning", "late-afternoon"] });
+  assert.deepEqual(idsByGroup(groups), { ...nothing, overdue: ["oldest", "late-morning", "late-afternoon", "late-untimed"] });
 });
 
 test("today lists timed tasks by time, then untimed ones by quadrant", () => {
@@ -83,15 +84,24 @@ test("a kept done task stays in its group but is not counted as left", () => {
     task("done", { date: TODAY, done: true, status: "done" }),
     task("open", { date: TODAY }),
     task("late", { date: YESTERDAY }),
-    task("undated", { q: 2 }),
-  ], t => t.id === "done");
+  ], () => "");
   assert.deepEqual(ids(groups.today), ["done", "open"]);
   assert.equal(TodayRules.countLeft(groups), 2);
 });
 
-test("a kept done task that was in progress stays there", () => {
-  const groups = group([task("ticked", { q: 3, done: true, status: "done" })], () => true);
-  assert.deepEqual(ids(groups.inProgress), ["ticked"]);
+test("a kept done task is grouped by the status it had before the tick", () => {
+  const before = { doing: "doing", todo: "todo" };
+  const groups = group([
+    task("doing", { q: 2, done: true, status: "done" }),
+    task("todo", { q: 1, done: true, status: "done" }),
+  ], t => before[t.id]);
+  assert.deepEqual(idsByGroup(groups), { ...nothing, inProgress: ["doing"] });
+  assert.equal(groups.inProgress[0].status, "done");
+});
+
+test("a done task with no earlier status to restore is left out", () => {
+  const groups = group([task("done", { date: TODAY, done: true })], () => null);
+  assert.deepEqual(idsByGroup(groups), nothing);
 });
 
 test("each task appears at most once and the input is not reordered", () => {
