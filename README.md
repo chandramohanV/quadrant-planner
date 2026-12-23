@@ -148,7 +148,7 @@ Both tools store the token as plain text in their config file (`~/.claude.json` 
 files private. Create one token per tool, so you can revoke one without the other.
 
 ## Project layout
-- `public/`: the app (static files). `app.js` is the app, `goals.js` the Goals view, `sync.js` talks to the API, `theme.js` applies the saved light or dark mode before the page draws, and `_headers` sets the security headers. `fonts/` holds Atkinson Hyperlegible Next (SIL Open Font License, see `fonts/OFL.txt`), served with the app so it works offline.
+- `public/`: the app (static files). `app.js` is the app, `goals.js` the Goals view, `today.js` the Today page's grouping rules, `sync.js` talks to the API, `theme.js` applies the saved light or dark mode before the page draws, and `_headers` sets the security headers. `fonts/` holds Atkinson Hyperlegible Next (SIL Open Font License, see `fonts/OFL.txt`), served with the app so it works offline.
 - `src/`: the Worker, one folder per feature. `worker.js` is the entry point: routing, sign-in checks and the cron.
   - `shared/`: `http.js` (JSON responses and request bodies), `dates.js` (date arithmetic), `validate.js` (field checks), `columns.js` (field-to-column mapping for D1), `base64.js`.
   - `matrix/`: matrices and their tasks. `quadrants.js` holds the quadrant names and the reminder defaults each quadrant gives, `validate.js` what a valid matrix and task look like, `rows.js` their D1 columns, and `calendar.js` builds Google Calendar links.
