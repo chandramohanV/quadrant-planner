@@ -120,3 +120,12 @@ test("each task appears at most once and the input is not reordered", () => {
 test("no tasks give four empty groups", () => {
   assert.deepEqual(idsByGroup(group([])), nothing);
 });
+
+test("a tile lists the first four titles and counts the rest", () => {
+  const titles = count => TodayRules.tileTitles(Array.from({ length: count }, (_, i) => task(`t${i}`)));
+  for (const [count, shown, moreCount] of [[0, 0, 0], [3, 3, 0], [6, 4, 2]]) {
+    const tile = titles(count);
+    assert.deepEqual([tile.shown.length, tile.moreCount], [shown, moreCount], `${count} tasks`);
+  }
+  assert.deepEqual(ids(titles(6).shown), ["t0", "t1", "t2", "t3"]);
+});

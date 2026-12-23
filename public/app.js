@@ -7,7 +7,7 @@ const Q = {
 };
 const LEGACY_KEY = "quadrant-planner-v1";  // where tasks lived before they moved to the server
 const PREFS_KEY = "quadrant-prefs";
-const DEFAULT_PREFS = {activeByPersona:{}, active:null, persona:"personal", view:"matrix", listBoard:"all", listStatus:"open", listSort:"due", openGoal:null, todayPersona:""};
+const DEFAULT_PREFS = {activeByPersona:{}, active:null, persona:"personal", view:"matrix", listBoard:"all", listStatus:"open", listSort:"due", openGoal:null, todayPersona:"", inflightOpen:false};
 const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -95,6 +95,7 @@ function statusMenu(anchor, t){
     fn: () => { const current = task(t.id); if (current) chooseStatus(current, status); },  // a refresh may have replaced it
   })));
 }
+const monthDay = iso => new Date(iso+"T00:00").toLocaleDateString(undefined, {month:"short", day:"numeric"});
 const shortDate = iso => (iso === today() ? "today" : new Date(iso+"T00:00").toLocaleDateString(undefined, {weekday:"short", month:"short", day:"numeric"}));
 function defaultState(){
   const b1 = {id:uid(), name:"Personal", persona:"personal"}, b2 = {id:uid(), name:"Work", persona:"work"};
@@ -666,16 +667,36 @@ function switchPersona(persona){
   if (persona === S.persona) return;
   S.persona = persona; S.active = null; S.openGoal = null; S.listBoard = "all";
 }
-function showRoute({persona, view}){
+function showRoute({persona, view, quad = null}){
   if (persona) switchPersona(persona);
   S.view = view;
+  S.quad = quad;  // part of the address only, never a saved preference
   renderHeader();  // title, switch and tabs are right before the first load and on the sign-in screen
 }
-function navigate(persona, view){
-  const path = Routes.pathFor(persona, view);
-  if (path !== location.pathname) history.pushState(null, "", path);
-  showRoute({persona, view});
+function navigate(persona, view, {quad = null, historyState = null} = {}){
+  const path = Routes.pathFor(persona, view, quad);
+  if (path !== location.pathname) history.pushState(historyState, "", path);
+  showRoute({persona, view, quad});
   if (S.boards.length) render();
+}
+const openQuadrant = quad => navigate(S.persona, "matrix", {quad, historyState:{fromTiles:true}});
+// Back to the four tiles. Where a tile led here that is one step back, so Back never bounces between the two pages.
+function leaveQuadrant(){
+  if (history.state?.fromTiles) return history.back();
+  history.replaceState(null, "", Routes.pathFor(S.persona, "matrix"));
+  showRoute({persona:S.persona, view:"matrix"});
+  render();
+}
+function makeCurrentMatrix(id){
+  const {persona} = board(id);
+  S.activeByPersona[persona] = id;
+  switchPersona(persona);
+  S.active = id;
+}
+// Another matrix starts from its four tiles.
+function openMatrix(id){
+  S.active = id;
+  S.quad ? leaveQuadrant() : render();
 }
 window.addEventListener("popstate", () => { applyRoute(); if (S.boards.length) render(); });
 // On Today the switch filters the page (All, Work or Personal); elsewhere it opens the other persona's page.
@@ -720,9 +741,9 @@ async function addMatrix(){
   const name = await askText("New matrix", "", "Name (e.g. Side project, Home, Team)");
   if (!name) return;
   const b = {id:uid(), name, persona:S.persona};
-  S.boards.push(b); S.active = b.id;
+  S.boards.push(b);
   if (S.view==="list") S.listBoard = b.id;
-  render();
+  openMatrix(b.id);
 }
 
 /* ---------- Rendering ---------- */
@@ -735,8 +756,7 @@ function metaTags(t, showBoard, {showGoal = true, showDay = true} = {}){
   if (t.repeat) out.push(`<span class="tag" title="${esc(REPEAT_LABELS[t.repeat])}, ${t.doneCount} sessions">🔁 ${t.streak ? `🔥 ${t.streak}` : esc(REPEAT_LABELS[t.repeat])}</span>`);
   if (t.date){
     const late = !t.done && t.date < today();
-    const d = new Date(t.date+"T00:00");
-    const day = t.date===today() ? "Today" : d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
+    const day = t.date===today() ? "Today" : monthDay(t.date);
     const when = [showDay ? day : "", esc(t.time)].filter(Boolean).join(", ");
     if (when) out.push(`<span class="tag ${late?"late":""}">${when}</span>`);
   }
@@ -761,38 +781,100 @@ function renderBoards(){
   h += `<button class="board add" id="addBoard">+ New matrix</button>`;
   $("#boards").innerHTML = h;
 }
-// Tasks in progress or blocked, above the quadrants so they're seen without hunting through them.
-function inflightHTML(tasks){
-  const flying = tasks.filter(t => t.status === "doing" || t.status === "blocked");
-  if (!flying.length) return "";
-  const count = status => flying.filter(t => t.status === status).length;
-  return `<div class="inflight"><div class="ihead"><b>In flight</b><span>In progress ${count("doing")} · Blocked ${count("blocked")}</span></div>
-    <div class="flights">${sortTasks(flying).map(flightChipHTML).join("")}</div></div>`;
+// The stylesheet's phone breakpoint: there the matrix is four tiles that open one quadrant at a time.
+const phoneScreen = matchMedia("(max-width:760px)");
+phoneScreen.addEventListener("change", () => { if (S.boards.length) render(); });
+const isOneQuadrantPage = () => phoneScreen.matches && Boolean(S.quad);
+const activeMatrixTasks = () => S.tasks.filter(t=>t.boardId===S.active && isInMatrix(t));
+// Saved order (see moveWithinQuadrant); undo-window tasks last.
+const quadrantTasks = (tasks, q) => tasks.filter(t=>t.q===q).sort((a,b)=>a.done-b.done);
+const flyingTasks = () => activeMatrixTasks().filter(t => t.status === "doing" || t.status === "blocked");
+
+// One closed line for the tasks in progress or blocked, so they're seen without hunting through the quadrants.
+function renderInflightButton(){
+  const button = $("#inflightBtn");
+  const flying = S.view === "matrix" && !isOneQuadrantPage() ? flyingTasks() : [];
+  button.hidden = !flying.length;
+  button.setAttribute("aria-expanded", String(S.inflightOpen));
+  const counts = [["doing", "in progress"], ["blocked", "blocked"]]
+    .map(([status, label]) => [flying.filter(t => t.status === status).length, label]);
+  button.textContent = counts.filter(([count]) => count).map(([count, label]) => `${count} ${label}`).join(" · ");
+}
+function toggleInflight(){
+  S.inflightOpen = !S.inflightOpen;
+  render();
+}
+function inflightHTML(){
+  const flying = S.inflightOpen ? flyingTasks() : [];
+  return flying.length ? `<div class="flights" id="flights">${sortTasks(flying).map(flightChipHTML).join("")}</div>` : "";
 }
 function flightChipHTML(t){
   const reason = t.blockedReason ? `<small class="freason">${esc(t.blockedReason)}</small>` : "";
   return `<button class="flight" data-id="${esc(t.id)}" data-act="edit" style="--qc:${Q[t.q].c}"><span class="qnum">${t.q}</span>
     <span class="status s-${t.status}">${statusFaceHTML(t)}</span><span class="ftext"><span class="ftitle">${esc(t.title)}</span>${reason}</span></button>`;
 }
+const quadrantStyle = q => `--qc:${Q[q].c};--qs:${Q[q].s}`;
+function tileTitleHTML(t){
+  const status = t.status === "doing" || t.status === "blocked" ? `<span class="status s-${t.status}">${statusFaceHTML(t)}</span>` : "";
+  const late = t.date && t.date < today() ? `<span class="tlate">${monthDay(t.date)}</span>` : "";
+  return `<span class="ttitle">${status}${late}${esc(t.title)}</span>`;
+}
+// A quadrant in brief; inTodayCount stands for open tasks that are listed elsewhere on the page.
+function tileHTML(q, tasks, {inTodayCount = 0} = {}){
+  const open = tasks.filter(t => !t.done);
+  const {shown, moreCount} = TodayRules.tileTitles(open);
+  const count = open.length + inTodayCount;
+  const rest = [moreCount ? `+${moreCount} more` : "", inTodayCount ? `+${inTodayCount} in Today` : ""].filter(Boolean).join(" · ");
+  const inToday = inTodayCount ? `, ${inTodayCount} in Today` : "";
+  return `<button type="button" class="tile" data-tile="${q}" style="${quadrantStyle(q)}" aria-label="${Q[q].name}, ${count} open${inToday}. Open list">
+    <span class="tilehead"><span class="qbadge">${q}</span><span class="qtitle">${Q[q].name}</span><span class="tilecount">${count}</span></span>
+    ${shown.map(tileTitleHTML).join("")}${rest ? `<span class="tilerest">${rest}</span>` : ""}
+  </button>`;
+}
+function quadrantHTML(q, tasks){
+  const list = quadrantTasks(tasks, q);
+  const open = list.filter(t=>!t.done).length;
+  const key = esc(`${S.active}/${q}`);  // lets a re-render keep this list's scroll position and typed text
+  return `<section class="quad" data-q="${q}" style="${quadrantStyle(q)}">
+    <div class="qhead"><div class="qbadge">${q}</div><div><div class="qtitle">${Q[q].name}</div><div class="qsub">${Q[q].sub}</div></div><span class="qcount">${open}</span></div>
+    <div class="qlist" data-keep="${key}">${list.length? list.map(t=>cardHTML(t)).join("") : `<div class="empty">Drop or add tasks here</div>`}</div>
+    <form class="qadd" data-q="${q}" data-keep="${key}"><input placeholder="+ Add a task" enterkeyhint="done" aria-label="Quick add"></form>
+  </section>`;
+}
+const tilesHTML = tasks => `<div class="tiles">${[1,2,3,4].map(q => tileHTML(q, quadrantTasks(tasks, q))).join("")}</div>`;
+const oneQuadrantHTML = tasks => `<button class="backlink" data-all-quadrants>← All quadrants</button>
+  <div class="matrix solo">${quadrantHTML(S.quad, tasks)}</div>`;
+const fullMatrixHTML = tasks => `<div class="axis"><i></i><span>Urgent</span><span>Not urgent</span></div>
+  <div class="matrix-wrap"><div class="vaxis"><span>Important</span><span>Not important</span></div>
+    <div class="matrix">${[1,2,3,4].map(q => quadrantHTML(q, tasks)).join("")}</div></div>`;
+function matrixBodyHTML(tasks){
+  if (isOneQuadrantPage()) return oneQuadrantHTML(tasks);
+  return inflightHTML() + (phoneScreen.matches ? tilesHTML(tasks) : fullMatrixHTML(tasks));
+}
 function renderMatrix(){
   if (!S.active){
     $("#main").innerHTML = `<div class="gempty"><p>No ${PERSONA_LABELS[S.persona]} matrices yet.</p><div class="btns"><button class="btn primary" id="emptyAdd">+ New matrix</button></div></div>`;
     return;
   }
-  const tasks = S.tasks.filter(t=>t.boardId===S.active && isInMatrix(t));
-  let h = inflightHTML(tasks) + `<div class="axis"><i></i><span>Urgent</span><span>Not urgent</span></div>
-  <div class="matrix-wrap"><div class="vaxis"><span>Important</span><span>Not important</span></div><div class="matrix">`;
-  [1,2,3,4].forEach(q=>{
-    const list = tasks.filter(t=>t.q===q).sort((a,b)=>a.done-b.done);  // saved order (see moveWithinQuadrant); undo-window tasks last
-    const open = list.filter(t=>!t.done).length;
-    h += `<section class="quad" data-q="${q}" style="--qc:${Q[q].c};--qs:${Q[q].s}">
-      <div class="qhead"><div class="qbadge">${q}</div><div><div class="qtitle">${Q[q].name}</div><div class="qsub">${Q[q].sub}</div></div><span class="qcount">${open}</span></div>
-      <div class="qlist">${list.length? list.map(t=>cardHTML(t)).join("") : `<div class="empty">Drop or add tasks here</div>`}</div>
-      <form class="qadd" data-q="${q}"><input placeholder="+ Add a task" enterkeyhint="done" aria-label="Quick add"></form>
-    </section>`;
+  $("#main").innerHTML = `<div class="fill">${matrixBodyHTML(activeMatrixTasks())}</div>`;
+}
+// What a re-render would lose in the quadrants: how far each list is scrolled, and what is typed in each add box.
+function keptQuadrantState(){
+  return [...document.querySelectorAll("#main [data-keep]")].map(el => {
+    const input = el.querySelector(".qadd > input, .dictate > input");
+    if (!input) return {selector:".qlist", key:el.dataset.keep, scrollTop:el.scrollTop};
+    const selection = input === document.activeElement ? [input.selectionStart, input.selectionEnd] : null;
+    return {selector:".qadd", key:el.dataset.keep, value:input.value, selection};
   });
-  h += `</div></div>`;
-  $("#main").innerHTML = h;
+}
+function restoreQuadrantState(kept){
+  for (const {selector, key, scrollTop, value, selection} of kept){
+    const el = document.querySelector(`#main ${selector}[data-keep="${CSS.escape(key)}"]`); if (!el) continue;
+    if (selector === ".qlist"){ el.scrollTop = scrollTop; continue; }
+    const input = el.querySelector("input");
+    input.value = value;
+    if (selection){ input.focus(); input.setSelectionRange(...selection); }
+  }
 }
 function cardHTML(t){
   return `<div class="card ${t.done?"done":""}" draggable="true" data-id="${esc(t.id)}">
@@ -846,14 +928,17 @@ function renderList(){
 }
 function render(){
   const addBoxSelection = todayAddSelection();
+  const quadrantState = keptQuadrantState();
   resolveActive();
   if (S.listBoard!=="all" && !personaBoardIds().has(S.listBoard)) S.listBoard = "all";
-  renderHeader(); renderOtherPersona(); renderDoneButton();
+  renderHeader(); renderOtherPersona(); renderDoneButton(); renderInflightButton();
   renderBoards();
   const views = {today: renderToday, matrix: renderMatrix, list: renderList, goals: renderGoals};
   (views[S.view] ?? renderMatrix)();
   attachQuickAddMics();
-  restoreTodayAddSelection(addBoxSelection);  // after the mic, which moves the box and so drops its focus
+  // after the mic, which moves a box and so drops its focus
+  restoreTodayAddSelection(addBoxSelection);
+  restoreQuadrantState(quadrantState);
   save();
 }
 
@@ -1246,6 +1331,7 @@ $("#fab").onclick = () => {
   const goal = S.view==="goals" && goalById(S.openGoal);
   goal ? openEditor(null, {boardId: goal.boardId, goalId: goal.id, q: GOAL_QUADRANT}) : openEditor();
 };
+$("#inflightBtn").onclick = toggleInflight;
 initGoalEvents();
 initTodayEvents();
 $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
@@ -1266,12 +1352,15 @@ $("#boards").addEventListener("click", e=>{
   const btn = e.target.closest("[data-board]"); if (!btn) return;
   const id = btn.dataset.board;
   if (S.view!=="matrix"){ S.listBoard=id; render(); return; }
-  if (S.active===id) boardMenu(btn, id); else { S.active=id; render(); }
+  if (S.active===id) boardMenu(btn, id); else openMatrix(id);
 });
 $("#boards").addEventListener("contextmenu", e=>{ const btn=e.target.closest("[data-board]"); if (btn && btn.dataset.board!=="all"){ e.preventDefault(); boardMenu(btn, btn.dataset.board); } });
 
 $("#main").addEventListener("click", e=>{
   if (e.target.closest("#emptyAdd")){ addMatrix(); return; }
+  if (e.target.closest("[data-all-quadrants]")){ leaveQuadrant(); return; }
+  const tile = e.target.closest("[data-tile]");
+  if (tile){ S.view === "today" ? openSideMatrix() : openQuadrant(+tile.dataset.tile); return; }
   const jump = e.target.closest("[data-jump]");
   if (jump){ const g=document.getElementById("g"+jump.dataset.jump); if (g) g.scrollIntoView({behavior:"smooth"}); else toast("No tasks in that quadrant"); return; }
   if (e.target.id==="exportIcs"){ const ids=[...document.querySelectorAll(".row[data-id]")].map(r=>r.dataset.id); ids.length?downloadICS(ids.map(task)):toast("No tasks to export"); return; }
@@ -1291,6 +1380,7 @@ $("#main").addEventListener("submit", e=>{
   e.preventDefault();
   const inp = f.querySelector("input"); const title = inp.value.trim(); if (!title) return;
   S.tasks.push(newTask({boardId:S.active, q:+f.dataset.q, title}));
+  inp.value = "";  // or the re-render would keep it as a draft
   render(); const again = document.querySelector(`.qadd[data-q="${f.dataset.q}"] input`); again && again.focus();
 });
 $("#main").addEventListener("input", e=>{

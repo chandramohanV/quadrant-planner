@@ -16,16 +16,29 @@ const parse = path => {
 test("every persona's view survives a trip through its path", () => {
   for (const persona of personaIds) {
     for (const view of ["matrix", "goals", "list"]) {
-      assert.deepEqual(parse(Routes.pathFor(persona, view)), { persona, view });
+      assert.deepEqual(parse(Routes.pathFor(persona, view)), { persona, view, quad: null });
     }
   }
 });
 
 test("Today has one path and keeps the last persona", () => {
   for (const persona of personaIds) assert.equal(Routes.pathFor(persona, "today"), "/today");
-  assert.deepEqual(parse("/today"), { persona: null, view: "today" });
+  assert.deepEqual(parse("/today"), { persona: null, view: "today", quad: null });
 });
 
 test("paths that are not app pages are refused", () => {
   for (const path of ["/", "/nope", "/work/goals/x", "/today/x", "/work/today"]) assert.equal(parse(path), null, path);
+});
+
+test("one quadrant of the matrix has its own path", () => {
+  for (const persona of personaIds) {
+    for (const quad of [1, 2, 3, 4]) {
+      assert.equal(Routes.pathFor(persona, "matrix", quad), `/${persona}/q${quad}`);
+      assert.deepEqual(parse(`/${persona}/q${quad}`), { persona, view: "matrix", quad });
+    }
+  }
+});
+
+test("only quadrants 1 to 4 of a matrix have a path", () => {
+  for (const path of ["/work/q0", "/work/q5", "/work/q12", "/work/q1/x", "/work/goals/q1", "/nobody/q1"]) assert.equal(parse(path), null, path);
 });

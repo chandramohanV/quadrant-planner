@@ -36,7 +36,9 @@ const TodayRules = (() => {
 
   const countLeft = ({ overdue, today }) => [...overdue, ...today].filter(task => !task.done).length;
 
-  return { groupTasks, countLeft };
+  const tileTitles = (tasks, limit = 4) => ({ shown: tasks.slice(0, limit), moreCount: Math.max(0, tasks.length - limit) });
+
+  return { groupTasks, countLeft, tileTitles };
 })();
 
 /* ---------- Today page ---------- */
@@ -75,11 +77,13 @@ function todayRowHTML(t, {canDoToday = false, showDay = true} = {}){
   </div>`;
 }
 
+const shownInGroup = (name, tasks) => (name === "makeTimeFor" && !showAllMakeTime ? tasks.slice(0, MAKE_TIME_SHOWN) : tasks);
+
 function todayGroupHTML(name, tasks){
   if (!tasks.length) return "";
   const canDoToday = name === "makeTimeFor";
   const showDay = name !== "today";
-  const shown = canDoToday && !showAllMakeTime ? tasks.slice(0, MAKE_TIME_SHOWN) : tasks;
+  const shown = shownInGroup(name, tasks);
   const more = shown.length < tasks.length ? `<button class="showall" data-show-all>Show all ${tasks.length}</button>` : "";
   return `<section class="tgroup"><h3>${TODAY_GROUP_TITLES[name]}</h3>
     <div class="rows">${shown.map(t => todayRowHTML(t, {canDoToday, showDay})).join("")}${more}</div></section>`;
@@ -99,10 +103,24 @@ function todayAddHTML(){
   return `<form class="todayadd"><input value="${esc(todayDraft)}" placeholder="+ Add a task" enterkeyhint="done" autocomplete="off" aria-label="Add a task for today"></form>${hint}`;
 }
 
+// The last used matrix beside the list (wide screens only). A task the list already shows is counted, not repeated.
+function sideMatrixHTML(listedIds){
+  const boardId = todayTargetBoardId(); if (!boardId) return "";
+  const open = S.tasks.filter(t => t.boardId === boardId && !t.done);
+  const tiles = [1,2,3,4].map(q => {
+    const inQuadrant = quadrantTasks(open, q);
+    const elsewhere = inQuadrant.filter(t => !listedIds.has(t.id));
+    return tileHTML(q, elsewhere, {inTodayCount: inQuadrant.length - elsewhere.length});
+  }).join("");
+  return `<select id="sideMatrix" aria-label="Matrix">${boardOptionsHTML(boardId, {allPersonas:true})}</select><div class="tiles">${tiles}</div>`;
+}
+
 function renderToday(){
   const groups = TodayRules.groupTasks(todayTasks(), today(), statusBeforeDone);
-  const sections = Object.keys(TODAY_GROUP_TITLES).map(name => todayGroupHTML(name, groups[name])).join("");
-  $("#main").innerHTML = `<div class="todaypage"><section class="todaylist">${todayHeadHTML(groups)}${todayAddHTML()}${sections}</section><aside class="todayside"></aside></div>`;
+  const names = Object.keys(TODAY_GROUP_TITLES);
+  const sections = names.map(name => todayGroupHTML(name, groups[name])).join("");
+  const listedIds = new Set(names.flatMap(name => shownInGroup(name, groups[name])).map(t => t.id));
+  $("#main").innerHTML = `<div class="todaypage"><section class="todaylist">${todayHeadHTML(groups)}${todayAddHTML()}${sections}</section><aside class="todayside">${sideMatrixHTML(listedIds)}</aside></div>`;
 }
 
 const todayAddInput = () => $(".todayadd input");
@@ -159,6 +177,18 @@ function doToday(id){
   showUndo("Moved to today", () => setTaskDate(id, dateBefore));
 }
 
+// Choosing a matrix beside Today makes it the current one; a filtered list follows it, so that both show the same persona.
+function chooseSideMatrix(id){
+  makeCurrentMatrix(id);
+  if (S.todayPersona) S.todayPersona = S.persona;
+  render();
+  $("#sideMatrix")?.focus();
+}
+function openSideMatrix(){
+  makeCurrentMatrix(todayTargetBoardId());
+  navigate(S.persona, "matrix");
+}
+
 function initTodayEvents(){
   const main = $("#main");
   main.addEventListener("click", e => {
@@ -167,6 +197,7 @@ function initTodayEvents(){
     if (e.target.closest("[data-show-all]")){ showAllMakeTime = true; render(); return; }
     if (e.target.closest("[data-add-details]")) openTodayForm(todayDraft.trim());
   });
+  main.addEventListener("change", e => { if (e.target.id === "sideMatrix") chooseSideMatrix(e.target.value); });
   main.addEventListener("input", e => { if (e.target.closest(".todayadd")) todayDraft = e.target.value; });
   main.addEventListener("submit", e => {
     if (!e.target.closest(".todayadd")) return;

@@ -56,9 +56,14 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .seg button[hidden]{display:none}
 .viewbar{display:flex;align-items:center;gap:8px}
 /* Matrix tabs, the other persona and the done log share one row that scrolls sideways. */
-.subbar{display:flex;align-items:center;gap:14px;overflow-x:auto;padding:3px 0 14px;scrollbar-width:none}
+.subrow{display:flex;align-items:flex-start;gap:14px}
+.subbar{flex:1;min-width:0;display:flex;align-items:center;gap:14px;overflow-x:auto;padding:3px 0 14px;scrollbar-width:none}
 .subbar::-webkit-scrollbar{display:none}
 .subbar[hidden]{display:none}
+.inflightline{flex:none;min-height:34px;margin-top:3px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:5px 12px;font-size:13px;font-weight:600}
+.inflightline::after{content:" ▸";color:var(--muted)}
+.inflightline[aria-expanded=true]::after{content:" ▾"}
+.inflightline[hidden]{display:none}
 .otherline{flex:none;white-space:nowrap;border:0;background:none;padding:6px 0;font-size:13.5px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 .otherline[hidden]{display:none}
 .iconbtn{border:1px solid var(--line);background:var(--panel);width:38px;height:38px;border-radius:10px;display:grid;place-items:center;font-size:18px}
@@ -69,13 +74,18 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .board.add{border-style:dashed}
 .board.goal.on{background:var(--q2);border-color:var(--q2);color:#fff}
 .board.goal .gt{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A matrix page fills the window: the quadrants share what is left and scroll inside, so the page itself doesn't. */
+.app:has(.fill){min-height:100dvh;display:flex;flex-direction:column}
+#main:has(>.fill),.fill{flex:1;display:flex;flex-direction:column}
 /* Matrix: one surface split by the axes. The grid gap, painted in --axis, draws the cross. */
 .axis{display:grid;grid-template-columns:28px 1fr 1fr;gap:3px;margin-bottom:8px;color:var(--muted);font-size:13px;font-weight:600}
 .axis span{text-align:center}
-.matrix-wrap{display:grid;grid-template-columns:28px 1fr}
+.matrix-wrap{flex:1;display:grid;grid-template-columns:28px minmax(0,1fr)}
 .vaxis{display:grid;grid-template-rows:1fr 1fr;gap:3px;color:var(--muted);font-size:13px;font-weight:600}
 .vaxis span{writing-mode:vertical-rl;transform:rotate(180deg);text-align:center}
-.matrix{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(300px,auto);gap:3px;background:var(--axis);border-radius:var(--r);overflow:hidden}
+.matrix,.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;background:var(--axis);border-radius:var(--r);overflow:hidden}
+.matrix{grid-template-rows:repeat(2,minmax(220px,1fr))}
+.matrix.solo{flex:1;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(220px,1fr)}
 .quad{background:var(--qs);display:flex;flex-direction:column;min-width:0}
 .quad.over{box-shadow:inset 0 0 0 3px var(--qc)}
 .qhead{padding:16px 16px 8px;display:flex;align-items:center;gap:10px}
@@ -83,8 +93,9 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .qtitle{font-weight:700;font-size:17px;line-height:1.2}
 .qsub{font-size:13px;color:var(--muted)}
 .qcount{margin-left:auto;font-size:15px;font-weight:700;color:var(--qc);font-variant-numeric:tabular-nums}
-/* A long quadrant scrolls inside itself, so the other quadrants and Add a task stay in view. */
-.qlist{padding:6px 12px;display:flex;flex-direction:column;gap:6px;flex:1;max-height:440px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+/* A long quadrant scrolls inside itself, so the other quadrants and Add a task stay in view; contain keeps its length from stretching the row. */
+.qlist{padding:6px 12px;display:flex;flex-direction:column;gap:6px;flex:1;min-height:0;contain:size;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.qlist>*{flex:none}
 .qadd{display:flex;padding:4px 12px 14px}
 .qadd input{flex:1;min-width:0;border:1px solid transparent;background:transparent;border-radius:10px;padding:9px 10px;font-size:14.5px}
 .qadd .dictate{flex:1;min-width:0}
@@ -103,10 +114,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .status svg{width:20px;height:20px}
 .status.s-blocked{width:auto;height:auto;margin-top:0;padding:1px 8px;border-radius:999px;background:var(--q1s);color:var(--blocked);font-size:12px;font-weight:700;line-height:1.5}
 .why{margin-top:3px;font-size:13px;font-weight:400;color:var(--muted)}
-.inflight{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:14px}
-.ihead{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-bottom:8px}
-.ihead b{color:var(--ink);font-size:14px}
-.flights{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
+.flights{display:flex;gap:8px;overflow-x:auto;padding-bottom:12px;scrollbar-width:none}
 .flights::-webkit-scrollbar{display:none}
 .flight{flex:none;max-width:280px;display:flex;align-items:center;gap:8px;border:0;background:var(--chip);border-radius:10px;padding:6px 10px;color:var(--ink);font-size:14px;text-align:left}
 .flight .qnum{flex:none;width:18px;height:18px;border-radius:5px;background:var(--qc);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700}
@@ -114,6 +122,27 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .flight .ftext{display:flex;flex-direction:column;min-width:0}
 .flight .ftitle,.flight .freason{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .flight .freason{color:var(--muted);font-size:12.5px}
+/* Tiles: a quadrant in brief. Rows grow to what they hold, so a title is never half cut; a very low window scrolls. */
+.tiles{grid-auto-rows:1fr}
+.fill>.tiles{flex:1}
+.tile{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:6px;min-width:0;border:0;background:var(--qs);padding:10px;text-align:left}
+.tile:focus-visible{outline-offset:-3px}
+.tilehead{display:flex;align-items:center;gap:7px}
+.tilehead .qbadge{width:22px;height:22px;border-radius:7px;font-size:12px}
+.tilehead .qtitle{min-width:0;font-size:15px}
+.tilecount{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
+.ttitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:13px;line-height:18px}
+.ttitle .status{display:inline-grid;vertical-align:top;width:14px;height:14px;margin:2px 4px 0 0}
+.ttitle .status svg{width:14px;height:14px}
+.ttitle .status.s-blocked{width:auto;margin-top:1px;padding:0 6px;font-size:11px;line-height:16px;background:var(--panel)}
+.tlate{margin-right:5px;color:var(--blocked);font-weight:700}
+.tilerest{color:var(--muted);font-size:13px;line-height:18px}
+/* One line: a true ellipsis, so an unbroken title isn't pushed out of sight, and Blocked shrinks to a mark to leave it room. */
+@media (max-height:719px){
+  .ttitle{display:block;white-space:nowrap;text-overflow:ellipsis}
+  .ttitle .status.s-blocked{width:14px;margin-top:2px;padding:0;background:var(--blocked);font-size:0}
+  .ttitle .status.s-blocked::after{content:"!";font-size:11px;line-height:14px;color:var(--panel)}
+}
 .cbody{flex:1;min-width:0;cursor:pointer}
 .ct{font-size:15px;font-weight:500;line-height:1.3;overflow-wrap:anywhere}
 .cmeta{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;font-size:12.5px;color:var(--muted)}
@@ -149,7 +178,13 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .fab{flex:none;width:38px;height:38px;padding:0;border-radius:10px;border:0;background:var(--ink);color:var(--bg);font-size:24px;line-height:1}
 /* Today: one reading column of rows; the side panel takes no room while empty. */
 .todaylist{max-width:760px;margin:0 auto}
-.todayside:empty{display:none}
+.todayside{display:none}
+@media (min-width:1100px){
+  .todaypage{display:grid;grid-template-columns:minmax(0,760px) minmax(0,400px);justify-content:center;align-items:start;gap:28px}
+  .todaylist{width:100%}
+  .todayside:not(:empty){display:flex;flex-direction:column;gap:10px;position:sticky;top:16px}
+  .todayside select{min-width:0;min-height:40px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:7px 12px}
+}
 .thead{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:4px 0 14px}
 .thead h2{margin:0;font-size:22px;line-height:1.2}
 .tdate{color:var(--muted)}
@@ -329,6 +364,9 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 /* The header stays on one row on phones: the logo alone, tighter spacing, and the tabs move to a bar at the bottom. */
 @media (max-width:760px){
   html{scroll-padding-bottom:calc(84px + env(safe-area-inset-bottom))}  /* keeps what gets focus clear of the bottom bar */
+  .subrow{flex-direction:column;align-items:stretch;gap:0}
+  .inflightline{align-self:flex-start;min-height:36px;margin:-4px 0 10px}
+  .fill>.backlink{align-self:flex-start;min-height:44px;margin:-8px 0 4px}
   .app{padding-left:12px;padding-right:12px;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
   header{gap:8px;flex-wrap:nowrap}
   header .brand-name{display:none}
@@ -344,11 +382,6 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
   .iconbtn{width:36px;height:36px}
   .seg button{padding:7px 8px;font-size:13px}
   .sync.quiet{display:none}  /* on phones the header only says something while saving or when saving fails */
-  .axis,.vaxis{display:none}
-  .matrix-wrap{grid-template-columns:1fr}
-  .matrix{grid-template-columns:1fr;grid-auto-rows:auto}
-  .quad{min-height:0}
-  .qlist{min-height:8px;max-height:55vh}
   .scrim{align-items:flex-end;padding:0}
   .sheet{border-radius:20px 20px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom));max-height:calc(var(--vv-height,100dvh) - env(safe-area-inset-top) - 8px)}
   .scrim.side .sheet{height:auto;max-height:calc(var(--vv-height,100dvh) * .85);max-width:none;border-radius:20px 20px 0 0}
@@ -390,10 +423,13 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
     <button class="iconbtn" id="themeBtn"></button>
     <button class="iconbtn" id="moreBtn" aria-label="More">⋯</button>
   </header>
-  <div class="subbar">
-    <nav class="boards" id="boards"></nav>
-    <button class="otherline" id="otherPersona"></button>
-    <button class="otherline" id="doneLog" hidden></button>
+  <div class="subrow">
+    <div class="subbar">
+      <nav class="boards" id="boards"></nav>
+      <button class="otherline" id="otherPersona"></button>
+      <button class="otherline" id="doneLog" hidden></button>
+    </div>
+    <button class="inflightline" id="inflightBtn" aria-expanded="false" aria-controls="flights" hidden></button>
   </div>
   <main id="main"></main>
 </div>
