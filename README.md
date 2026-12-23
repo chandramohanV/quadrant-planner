@@ -8,11 +8,12 @@ A fast, installable Eisenhower-matrix planner that works on desktop and mobile. 
 - **All tasks view**: every task in one list, grouped by quadrant or flat, with filters for matrix and status, search, and per-row quadrant switching.
 - **Google Calendar**: one tap opens a prefilled Google Calendar event (timed, or all-day if no time is set). `.ics` export works with Apple Calendar and Outlook.
 - **Voice typing**: a mic on the task and notes fields, and on the quick-add boxes (which add the task as soon as you stop speaking), turns speech into text (Chrome, Edge and Safari; hidden where the browser can't do it, and on phone-width screens, whose keyboards have their own mic).
-- Tap the active matrix chip (or right-click it) to rename, duplicate, clear completed tasks or delete it.
+- Tap the active matrix chip (or right-click it) to edit or delete it. **Edit matrix…** renames it, duplicates it, moves it
+  to the other persona or clears its completed tasks (with Undo).
 - **Goals** for things to learn or achieve: stages, tasks per stage, repeating practice with streaks (see [Goals](#goals)).
 - **Reminders** by phone notification and/or email, before the deadline or at an exact time. Defaults follow the quadrant (see [Reminders](#reminders)).
 - Due dates, overdue highlighting, notes, undo delete, JSON backup/import.
-- Installable PWA with light and dark mode. It follows the device setting; the sun/moon button in the header switches this device, and **⋯ → Match device theme** goes back to automatic.
+- Installable PWA with light and dark mode. It follows the device setting; the sun/moon button in the header switches this device, and **⋯ → Settings → Match device theme** goes back to automatic.
 
 ## Where your data lives
 Matrices and tasks are stored in a **Cloudflare D1 database**, so every device sees the same list. You sign in
@@ -21,8 +22,8 @@ Changes save automatically about half a second after you make them, and the head
 *Not saved — retrying*. The app opens offline, but edits need a connection to save.
 
 The first time you log in, any tasks left in that browser from the older local-only version are uploaded
-automatically. To move tasks from a different web address (for example `localhost`), use **⋯ → Export backup** there
-and **⋯ → Import backup** on the live site.
+automatically. To move tasks from a different web address (for example `localhost`), use **⋯ → Data & backups → Export backup** there
+and **⋯ → Data & backups → Import backup** on the live site.
 
 ## Goals
 The **Goals** tab plans bigger aims, like learning a language or running a 10K.
@@ -57,14 +58,14 @@ account, the shared password keeps working as before.
 
 ## Recently deleted
 Anything deleted (a task, a stage, a goal, or a whole matrix with its tasks and goals) is kept for 30 days, whichever
-device or AI assistant deleted it. **⋯ → 🗑 Recently deleted** lists it with **Restore**, which brings back just that
+device or AI assistant deleted it. **⋯ → 🗄 Data & backups → Recently deleted** lists it with **Restore**, which brings back just that
 one item. A task or goal whose matrix is gone too goes into the first matrix; a restored goal re-links its tasks.
 
 ## Backups
 Every night at 03:00 UTC the Worker saves all matrices and tasks to the R2 bucket `quadrant-planner-backups` as
-`backups/YYYY-MM-DD.json`, and keeps the last 30 days. **⋯ → 🗄 Backups** lists them with **Download** and
+`backups/YYYY-MM-DD.json`, and keeps the last 30 days. **⋯ → 🗄 Data & backups → Backups** lists them with **Download** and
 **Restore** (restore replaces everything on every device, after asking). The files have the same format as
-**⋯ → Export backup**, so **⋯ → Import backup** reads them too. On top of that, Cloudflare D1 Time Travel can roll the
+**⋯ → Data & backups → Export backup**, so **⋯ → Data & backups → Import backup** reads them too. On top of that, Cloudflare D1 Time Travel can roll the
 whole database back to any minute of the last 7 days (`npx wrangler d1 time-travel restore quadrant-planner --timestamp=...`).
 
 Turn backups on once: enable R2 in the Cloudflare dashboard, then `npx wrangler r2 bucket create quadrant-planner-backups`.
@@ -90,7 +91,7 @@ Times use the `TIME_ZONE` variable. Reminder emails include an **Add to Google C
 with your calendar's default notification. Through MCP, `add_task` and `update_task` take `remind_by`,
 `remind_before` and `remind_at`.
 
-**Turn on phone notifications** on each device: **⋯ → 🔔 Reminders & notifications → Turn on**, then **Send test**.
+**Turn on phone notifications** on each device: **⋯ → 🔔 Reminders → Turn on**, then **Send test**.
 On iPhone (iOS 16.4 or later), first open the site in Safari, tap **Share → Add to Home Screen**, and open Quadrant
 from the home screen; notifications only work there.
 

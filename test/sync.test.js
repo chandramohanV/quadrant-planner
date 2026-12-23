@@ -458,3 +458,31 @@ test("possibleMoves lists the directions a task can go within its quadrant", () 
   assert.deepEqual(moves(tasks, last), ["top", "up"]);
   assert.deepEqual(moves(tasks, done), []);
 });
+
+const doneTask = (id, extra = {}) => ({ ...fullTask, id, done: true, goalId: "", stageId: "", ...extra });
+
+test("splitDone takes out only the done tasks of that matrix", () => {
+  const tasks = [fullTask, doneTask("d1"), doneTask("d2", { boardId: "b2" })];
+  const { kept, cleared } = loadSync().splitDone(tasks, "b1");
+  assert.deepEqual(plain(kept.map(t => t.id)), ["t1", "d2"]);
+  assert.deepEqual(plain(cleared.map(t => t.id)), ["d1"]);
+});
+
+test("restoreTasks adds cleared tasks back to the current list without duplicates", () => {
+  const current = { boards: [board], goals: [], tasks: [fullTask, doneTask("d1")] };
+  const restored = loadSync().restoreTasks(current, [doneTask("d1"), doneTask("d2")]);
+  assert.deepEqual(plain(restored.map(t => t.id)), ["t1", "d1", "d2"]);
+});
+
+test("restoreTasks skips tasks whose matrix is gone", () => {
+  const current = { boards: [board], goals: [], tasks: [] };
+  assert.deepEqual(plain(loadSync().restoreTasks(current, [doneTask("d1", { boardId: "gone" })])), []);
+});
+
+test("restoreTasks drops links to a goal or stage deleted in the meantime", () => {
+  const goal = { id: "g1", boardId: "b1", stages: [] };
+  const current = { boards: [board], goals: [goal], tasks: [] };
+  const restored = loadSync().restoreTasks(current, [
+    doneTask("d1", { goalId: "g1", stageId: "s-gone" }), doneTask("d2", { goalId: "g-gone", stageId: "s1" })]);
+  assert.deepEqual(plain(restored.map(t => [t.goalId, t.stageId])), [["g1", ""], ["", ""]]);
+});

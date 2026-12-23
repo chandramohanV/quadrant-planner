@@ -60,6 +60,21 @@ const QuadrantSync = (() => {
     return [...rest.slice(0, insertAt), task, ...rest.slice(insertAt)];
   }
 
+  // Clearing a matrix's done tasks, and taking that back.
+  function splitDone(tasks, boardId) {
+    const isCleared = t => t.boardId === boardId && t.done;
+    return { kept: tasks.filter(t => !isCleared(t)), cleared: tasks.filter(isCleared) };
+  }
+
+  // Adds removed tasks back to the data as it is now, which may have changed since they were removed: one already
+  // there or whose matrix is gone is skipped, and links to a goal or stage that no longer exists are dropped.
+  function restoreTasks({ boards, tasks, goals }, removed) {
+    const boardIds = new Set(boards.map(b => b.id)), presentIds = new Set(tasks.map(t => t.id));
+    const goalsById = new Map(goals.map(g => [g.id, g]));
+    const missing = removed.filter(t => boardIds.has(t.boardId) && !presentIds.has(t.id));
+    return [...tasks, ...missing.map(t => ({ ...t, ...goalLinks(t, goalsById) }))];
+  }
+
   // Repeating practice, mirrored from src/goals/repeat.js (test/sync.test.js checks they agree).
   const REPEATS = ["daily", "weekdays", "weekly"];
   const DAY_MS = 24 * 3600 * 1000;
@@ -339,5 +354,5 @@ const QuadrantSync = (() => {
     };
   }
 
-  return { createSync, normalizeData, reminderDefaults, followQuadrant, quadrantPeers, moveWithinQuadrant, possibleMoves, recordSession, PERSONA_IDS, defaultPersonas, REPEATS, STATUSES, STATUS_LABELS, setStatus, setDone, Unauthorized };
+  return { createSync, normalizeData, reminderDefaults, followQuadrant, quadrantPeers, moveWithinQuadrant, possibleMoves, splitDone, restoreTasks, recordSession, PERSONA_IDS, defaultPersonas, REPEATS, STATUSES, STATUS_LABELS, setStatus, setDone, Unauthorized };
 })();

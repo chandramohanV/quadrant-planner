@@ -219,6 +219,9 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .qpick button small{display:block;font-weight:500;color:var(--muted);font-size:11.5px}
 .qpick button.on{border-color:var(--qc)}
 .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.btns.stack{flex-direction:column}
+.btns.stack .btn{justify-content:center}
+.btn:disabled{opacity:.45;cursor:default}
 .btn{border:1px solid var(--line);background:var(--panel);border-radius:11px;padding:10px 14px;font-weight:650;font-size:14px;display:inline-flex;align-items:center;gap:7px}
 .btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);margin-left:auto}
 .btn.gcal{background:#1a73e8;color:#fff;border-color:#1a73e8}

@@ -205,7 +205,7 @@ async function loadFromServer(){
     $("#login").hidden = true;
     render();
     refreshPushInfo();
-    if (remote.boards.length && readLegacy()) toast("This browser has tasks from the old version. Add them from the ⋯ menu.", 6000);
+    if (remote.boards.length && readLegacy()) toast("This browser has tasks from the old version. Add them from ⋯ → Data & backups.", 6000);
   } catch(err) {
     if (err instanceof QuadrantSync.Unauthorized){ sync.clearToken(); showLogin("Sign in to open your tasks."); }
     else setLoginMode("signin", "Can't reach the server. Check your connection, then try again.");
@@ -340,7 +340,7 @@ async function refreshPushInfo(){
 // What still stands between the chosen channels and a delivered reminder.
 function reminderWarnings(t){
   const warnings = [];
-  if (t.remindBy.includes("phone") && !deviceNotificationsOn) warnings.push("Phone notifications are off on this device. Turn them on in ⋯ → Reminders & notifications.");
+  if (t.remindBy.includes("phone") && !deviceNotificationsOn) warnings.push("Phone notifications are off on this device. Turn them on in ⋯ → Reminders.");
   if (t.remindBy.includes("email") && !pushInfo.emailConfigured) warnings.push("Email reminders aren't set up yet.");
   return warnings;
 }
@@ -483,6 +483,9 @@ async function restoreBackup(date){
 async function downloadBackup(date){
   const data = await requestOrToast(`/api/backups/${date}`);
   if (!data) return;
+  downloadBackupFile(data, date);
+}
+function downloadBackupFile(data, date){
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:"application/json"}));
   a.download = `quadrant-backup-${date}.json`; a.click();
@@ -1052,21 +1055,66 @@ function orderRow(t){
 function taskMenu(anchor, t){
   openMenu(anchor, [quadrantRow(t), orderRow(t), "-", {label:"🗑 Delete", color:"var(--q1)", fn:()=>removeTask(t.id)}]);
 }
-function boardMenu(anchor, b){
+function boardMenu(anchor, id){
   openMenu(anchor, [
-    {label:"Rename", fn:async()=>{ const n=await askText("Rename matrix", b.name); if (n){ b.name=n; render(); } }},
-    {label:"Duplicate (open tasks)", fn:()=>{ const nb={id:uid(),name:b.name+" copy",persona:b.persona}; S.boards.push(nb); S.tasks.filter(t=>t.boardId===b.id&&!t.done).forEach(t=>S.tasks.push({...t,id:uid(),boardId:nb.id,goalId:"",stageId:"",doneAt:0})); S.active=nb.id; render(); }},
-    {label:`Move to ${PERSONA_LABELS[otherPersonaId(b.persona)]}`, fn:()=>moveBoardToPersona(b, otherPersonaId(b.persona))},
-    {label:"Clear completed", fn:()=>{ S.tasks=S.tasks.filter(t=>!(t.boardId===b.id&&t.done)); render(); toast("Cleared"); }},
-    {label:"Delete matrix", color:"var(--q1)", fn:async()=>{
-      if (S.boards.length===1) return toast("Keep at least one matrix");
-      const goalCount = S.goals.filter(g=>g.boardId===b.id).length;
-      const goalsNote = goalCount ? `, ${goalCount} goal${goalCount===1?"":"s"}` : "";
-      if (!await askConfirm("Delete matrix?", `“${b.name}” and its ${S.tasks.filter(t=>t.boardId===b.id).length} tasks${goalsNote} will be removed. ${RESTORE_HINT}`)) return;
-      S.boards=S.boards.filter(x=>x!==b); S.tasks=S.tasks.filter(t=>t.boardId!==b.id); S.goals=S.goals.filter(g=>g.boardId!==b.id);
-      S.personas.forEach(p=>{ if (p.defaultBoardId===b.id) p.defaultBoardId=""; });  // the server refuses a default that no longer exists
-      render(); }},
+    {label:"Edit matrix…", fn:()=>openEditMatrix(id)},
+    "-",
+    {label:"Delete matrix", color:"var(--q1)", fn:()=>deleteBoard(id)},
   ]);
+}
+
+/* ---------- Edit matrix: its name and the less frequent actions ---------- */
+function openEditMatrix(id){
+  const b = board(id); if (!b) return;
+  const openedName = b.name, doneCount = doneTasksOf(new Set([id])).length;
+  $("#sheet").innerHTML = `<h2>Edit matrix</h2>
+    <div class="field"><label for="emName">Name</label><input id="emName" value="${esc(openedName)}" autocomplete="off"></div>
+    <div class="nsec"><div class="btns stack">
+      <button class="btn" id="emCopy">Duplicate (open tasks)</button>
+      <button class="btn" id="emMove">Move to ${PERSONA_LABELS[otherPersonaId(b.persona)]}</button>
+      <button class="btn" id="emClear"${doneCount ? "" : " disabled"}>Clear completed (${doneCount})</button>
+    </div></div>
+    <div class="btns"><button class="btn" id="emCancel">Cancel</button><button class="btn primary" id="emSave">Save</button></div>`;
+  const typedName = () => $("#emName").value.trim();
+  // A background refresh replaces the matrix objects, so look it up again; an untouched name must not undo a newer one.
+  const closeWithName = then => () => {
+    const current = board(id), name = typedName();
+    closeSheet();
+    if (!current) return;
+    if (name && name !== openedName) current.name = name;
+    then(current);
+  };
+  $("#emName").oninput = () => { $("#emSave").disabled = !typedName(); };
+  $("#emName").onkeydown = e => { if (e.key==="Enter") $("#emSave").click(); };
+  $("#emCopy").onclick = closeWithName(duplicateBoard);
+  $("#emMove").onclick = closeWithName(current => moveBoardToPersona(current, otherPersonaId(current.persona)));
+  $("#emClear").onclick = closeWithName(clearCompleted);
+  $("#emCancel").onclick = closeSheet;
+  $("#emSave").onclick = closeWithName(render);
+  openSheet();
+}
+function duplicateBoard(b){
+  const copy = {id:uid(), name:b.name+" copy", persona:b.persona};
+  S.boards.push(copy);
+  S.tasks.filter(t=>t.boardId===b.id && !t.done).forEach(t=>S.tasks.push({...t, id:uid(), boardId:copy.id, goalId:"", stageId:"", doneAt:0}));
+  S.active = copy.id;
+  render();
+}
+function clearCompleted(b){
+  const {kept, cleared} = QuadrantSync.splitDone(S.tasks, b.id);
+  S.tasks = kept;
+  render();
+  if (cleared.length) showUndo(`Cleared ${cleared.length}`, ()=>{ S.tasks = QuadrantSync.restoreTasks(S, cleared); render(); });
+}
+async function deleteBoard(id){
+  const b = board(id); if (!b) return;
+  if (S.boards.length===1) return toast("Keep at least one matrix");
+  const goalCount = S.goals.filter(g=>g.boardId===id).length;
+  const goalsNote = goalCount ? `, ${goalCount} goal${goalCount===1?"":"s"}` : "";
+  if (!await askConfirm("Delete matrix?", `“${b.name}” and its ${S.tasks.filter(t=>t.boardId===id).length} tasks${goalsNote} will be removed. ${RESTORE_HINT}`)) return;
+  S.boards=S.boards.filter(x=>x.id!==id); S.tasks=S.tasks.filter(t=>t.boardId!==id); S.goals=S.goals.filter(g=>g.boardId!==id);
+  S.personas.forEach(p=>{ if (p.defaultBoardId===id) p.defaultBoardId=""; });  // the server refuses a default that no longer exists
+  render();
 }
 
 /* ---------- Persona settings ---------- */
@@ -1086,6 +1134,7 @@ function openPersonaSettings(){
     <div class="field"><label for="psTo">To</label><input id="psTo" type="time" value="${settings.remindTo}"></div>
     <div class="field"><label>On these days</label><div class="chips" id="psDays">${WEEKDAYS.map(([label, n]) => `<button type="button" class="chip" data-day="${n}" aria-pressed="${days.has(n)}">${label}</button>`).join("")}</div></div>
     <div class="field"><label for="psBoard">Open this matrix first</label><select id="psBoard"><option value="">Last used</option>${personaBoards().map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("")}</select></div>
+    ${chosenTheme() ? `<div class="field"><button type="button" class="btn" id="psTheme">◐ Match device theme</button></div>` : ""}
     <p class="tokenhint" id="psError" role="alert" style="color:var(--q1)"></p>
     <div class="btns"><button class="btn" id="psCancel">Cancel</button><button class="btn primary" id="psSave">Save</button></div>`;
   $("#psBoard").value = settings.defaultBoardId;
@@ -1097,6 +1146,11 @@ function openPersonaSettings(){
     const n = +chip.dataset.day;
     days.has(n) ? days.delete(n) : days.add(n);
     chip.setAttribute("aria-pressed", String(days.has(n)));
+  };
+  const themeButton = $("#psTheme");
+  if (themeButton) themeButton.onclick = () => {
+    setTheme(null); themeButton.parentElement.remove();  // only this control goes, so unsaved edits stay
+    toast("Following your device's light or dark setting");
   };
   $("#psCancel").onclick = closeSheet;
   $("#psSave").onclick = () => {
@@ -1119,6 +1173,28 @@ function moveBoardToPersona(b, target){
   render(); toast(`Moved to ${PERSONA_LABELS[target]}`);
 }
 
+/* ---------- Data & backups ---------- */
+function exportOpenTasks(){
+  const open = S.tasks.filter(t=>!t.done);
+  open.length ? downloadICS(open) : toast("No open tasks");
+}
+function openDataSheet(){
+  const actions = [
+    {label:"🗄 Backups", fn:openBackups},
+    {label:"🗑 Recently deleted", fn:openDeleted},
+    {label:"⬇ Export backup (.json)", fn:()=>downloadBackupFile(S, today())},
+    {label:"⬆ Import backup", fn:()=>$("#importFile").click()},
+    {label:"📆 Export all open tasks (.ics)", fn:exportOpenTasks},
+    ...(readLegacy() ? [{label:"⬆ Add tasks from the old version (this browser)", fn:mergeLegacy}] : []),
+  ];
+  $("#sheet").innerHTML = `<h2>Data &amp; backups</h2>
+    <div class="btns stack">${actions.map(({label}, i) => `<button class="btn" data-action="${i}">${label}</button>`).join("")}</div>`;
+  $("#sheet").querySelectorAll("[data-action]").forEach(button => {
+    button.onclick = () => { closeSheet(); actions[+button.dataset.action].fn(); };
+  });
+  openSheet();
+}
+
 /* ---------- Events ---------- */
 $("#vMatrix").onclick = () => navigate(S.persona, "matrix");
 $("#vList").onclick = () => navigate(S.persona, "list");
@@ -1130,17 +1206,10 @@ $("#fab").onclick = () => {
 };
 initGoalEvents();
 $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
-  {label:`⚙ ${PERSONA_LABELS[S.persona]} settings`, fn:openPersonaSettings},
-  {label:"🔔 Reminders & notifications", fn:openNotifications},
+  {label:"⚙ Settings", fn:openPersonaSettings},
+  {label:"🔔 Reminders", fn:openNotifications},
   {label:"👤 Account", fn:()=>openAccount()},
-  {label:"🗄 Backups", fn:openBackups},
-  {label:"🗑 Recently deleted", fn:openDeleted},
-  ...(chosenTheme() ? [{label:"◐ Match device theme", fn:()=>{ setTheme(null); toast("Following your device's light or dark setting"); }}] : []),
-  "-",
-  {label:"⬇ Export backup (.json)", fn:()=>{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:"application/json"})); a.download="quadrant-backup-"+today()+".json"; a.click(); }},
-  {label:"⬆ Import backup", fn:()=>$("#importFile").click()},
-  ...(readLegacy() ? [{label:"⬆ Add tasks from the old version (this browser)", fn:mergeLegacy}] : []),
-  {label:"📆 Export all open tasks (.ics)", fn:()=>{ const l=S.tasks.filter(t=>!t.done); l.length?downloadICS(l):toast("No open tasks"); }},
+  {label:"🗄 Data & backups", fn:openDataSheet},
 ]);
 $("#importFile").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -1154,9 +1223,9 @@ $("#boards").addEventListener("click", e=>{
   const btn = e.target.closest("[data-board]"); if (!btn) return;
   const id = btn.dataset.board;
   if (S.view!=="matrix"){ S.listBoard=id; render(); return; }
-  if (S.active===id) boardMenu(btn, board(id)); else { S.active=id; render(); }
+  if (S.active===id) boardMenu(btn, id); else { S.active=id; render(); }
 });
-$("#boards").addEventListener("contextmenu", e=>{ const btn=e.target.closest("[data-board]"); if (btn && btn.dataset.board!=="all"){ e.preventDefault(); boardMenu(btn, board(btn.dataset.board)); } });
+$("#boards").addEventListener("contextmenu", e=>{ const btn=e.target.closest("[data-board]"); if (btn && btn.dataset.board!=="all"){ e.preventDefault(); boardMenu(btn, btn.dataset.board); } });
 
 $("#main").addEventListener("click", e=>{
   if (e.target.closest("#emptyAdd")){ addMatrix(); return; }
