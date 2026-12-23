@@ -51,7 +51,7 @@ function goalCardHTML(goal){
   const hasOneOff = goalProgress(goal).total > 0;
   const nextText = next ? `Next: ${esc(next.title)}` : hasOneOff ? "Every one-off task is done" : "Add the first task";
   const practice = goalTasks(goal).filter(t => t.repeat)
-    .map(t => `<span class="tag">🔁 ${esc(t.title)}${t.streak ? ` 🔥 ${t.streak}` : ""}</span>`).join("");
+    .map(t => `<span class="tag">${icon("repeat")} ${esc(t.title)}${t.streak ? ` ${icon("flame")} ${t.streak}` : ""}</span>`).join("");
   return `<article class="gcard" data-goal-open="${esc(goal.id)}" tabindex="0" role="button" aria-label="Open goal ${esc(goal.title)}">
     <h3>${esc(goal.title)}</h3>${goalMetaHTML(goal)}
     ${goal.why ? `<p class="gwhy">${esc(goal.why)}</p>` : ""}
@@ -67,7 +67,7 @@ function goalTabsHTML(){
   const goals = personaGoals();
   const shown = goals.filter(g => !g.done || g.id === S.openGoal);
   return `<button class="board goal ${S.openGoal ? "" : "on"}" data-goal-tab="">All goals <span class="n">${goals.length}</span></button>`
-    + shown.map(g => `<button class="board goal ${g.id === S.openGoal ? "on" : ""}" data-goal-tab="${esc(g.id)}">🎯 <span class="gt">${esc(g.title)}</span> <span class="n">${openTasks(g)}</span></button>`).join("")
+    + shown.map(g => `<button class="board goal ${g.id === S.openGoal ? "on" : ""}" data-goal-tab="${esc(g.id)}">${icon("target")} <span class="gt">${esc(g.title)}</span> <span class="n">${openTasks(g)}</span></button>`).join("")
     + `<button class="board add" data-goal-new>+ New goal</button>`;
 }
 
@@ -85,18 +85,18 @@ function renderGoalList(){
 }
 
 function goalTaskRowHTML(t){
-  return `<div class="row ${t.done ? "done" : ""}" data-id="${esc(t.id)}" style="--qc:${Q[t.q].c}">
+  return `<div class="row ${t.done ? "done" : ""}" data-id="${esc(t.id)}" style="${quadrantStyle(t.q)}">
     ${checkHTML(t)}
-    <div class="ct" data-act="edit">${esc(t.title)}${blockedLineHTML(t)}</div>
+    ${taskTitleHTML(t, blockedLineHTML(t))}
     <div class="cmeta"><span class="tag qtag">${Q[t.q].name}</span>${metaTags(t, false, {showGoal: false})}</div>
   </div>`;
 }
 
 function practiceRowHTML(t){
-  return `<div class="row" data-id="${esc(t.id)}" style="--qc:${Q[t.q].c}">
+  return `<div class="row" data-id="${esc(t.id)}" style="${quadrantStyle(t.q)}">
     <button class="check" data-act="toggle" aria-label="Log a session of ${esc(t.title)}"></button>
-    <div class="ct" data-act="edit">${esc(t.title)}<small class="psub">${esc(REPEAT_LABELS[t.repeat])}, next session ${esc(shortDate(t.date))}</small></div>
-    <div class="pstats"><span title="Streak">🔥 ${t.streak}</span><span>${plural(t.doneCount, "session")}</span></div>
+    ${taskTitleHTML(t, `<small class="psub">${esc(REPEAT_LABELS[t.repeat])}, next session ${esc(shortDate(t.date))}</small>`)}
+    <div class="pstats"><span role="img" aria-label="Streak ${t.streak}" title="Streak">${icon("flame")} ${t.streak}</span><span>${plural(t.doneCount, "session")}</span></div>
   </div>`;
 }
 
@@ -187,10 +187,10 @@ function openGoalEditor(goal){
 /* ---------- Goal and stage menus ---------- */
 function goalMenu(anchor, goal){
   openMenu(anchor, [
-    {label: "✏️ Edit goal", fn: () => openGoalEditor(goal)},
-    {label: goal.done ? "↩ Reopen goal" : "✓ Mark goal finished", fn: () => { goal.done = !goal.done; render(); toast(goal.done ? "Goal finished 🎉" : "Goal reopened"); }},
+    {label: "Edit goal", icon: "pencil", fn: () => openGoalEditor(goal)},
+    {label: goal.done ? "Reopen goal" : "Mark goal finished", icon: goal.done ? "reopen" : "check", fn: () => { goal.done = !goal.done; render(); toast(goal.done ? "Goal finished" : "Goal reopened"); }},
     "-",
-    {label: "🗑 Delete goal", color: "var(--q1)", fn: async () => {
+    {label: "Delete goal", icon: "trash", color: "var(--q1)", fn: async () => {
       if (!await askConfirm("Delete goal?", `“${goal.title}” is removed. Its ${plural(goalTasks(goal).length, "task")} stay in the matrix without a goal. ${RESTORE_HINT}`)) return;
       goalTasks(goal).forEach(t => { t.goalId = ""; t.stageId = ""; });
       S.goals = S.goals.filter(g => g.id !== goal.id); S.openGoal = null; render();

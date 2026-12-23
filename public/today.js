@@ -65,12 +65,12 @@ function todayWhereHTML(t){
 
 function todayRowHTML(t, {canDoToday = false, showDay = true} = {}){
   const doTodayButton = canDoToday && !t.done ? `<button class="btn small" data-do-today>Do today</button>` : "";
-  return `<div class="trow ${t.done ? "done" : ""}" data-id="${esc(t.id)}" style="--qc:${Q[t.q].c}">
+  return `<div class="trow ${t.done ? "done" : ""}" data-id="${esc(t.id)}" style="${quadrantStyle(t.q)}">
     <span class="qnum" title="${Q[t.q].name}">${t.q}</span>
     ${checkHTML(t)}
     <div class="tmain">
-      <div class="cbody" data-act="edit"><div class="ct">${esc(t.title)}${blockedLineHTML(t)}</div>
-        <div class="cmeta">${todayWhereHTML(t)}${metaTags(t, false, {showDay})}</div></div>
+      ${taskTitleHTML(t, `${blockedLineHTML(t)}
+        <div class="cmeta">${todayWhereHTML(t)}${metaTags(t, false, {showDay})}</div>`)}
       ${doTodayButton}
     </div>
     <button class="mini" data-act="menu" title="More" aria-label="More">⋮</button>

@@ -1,10 +1,12 @@
 // The Quadrant app: rendering, editing, menus and sheets. Loaded after sync.js by index.html.
 const Q = {
-  1:{name:"Do first",  sub:"Urgent & important",          c:"var(--q1)", s:"var(--q1s)"},
-  2:{name:"Schedule",  sub:"Important, not urgent",       c:"var(--q2)", s:"var(--q2s)"},
-  3:{name:"Delegate",  sub:"Urgent, not important",       c:"var(--q3)", s:"var(--q3s)"},
-  4:{name:"Eliminate", sub:"Neither urgent nor important",c:"var(--q4)", s:"var(--q4s)"},
+  1:{name:"Do first",  sub:"Urgent & important"},
+  2:{name:"Schedule",  sub:"Important, not urgent"},
+  3:{name:"Delegate",  sub:"Urgent, not important"},
+  4:{name:"Eliminate", sub:"Neither urgent nor important"},
 };
+// The quadrant's colour, tint, and the colour of a number on the colour, for the style attribute of anything in it.
+const quadrantStyle = q => `--qc:var(--q${q});--qs:var(--q${q}s);--on:var(--on-q${q})`;
 const LEGACY_KEY = "quadrant-planner-v1";  // where tasks lived before they moved to the server
 const PREFS_KEY = "quadrant-prefs";
 const DEFAULT_PREFS = {activeByPersona:{}, active:null, persona:"personal", view:"matrix", listBoard:"all", listStatus:"open", listSort:"due", openGoal:null, todayPersona:"", inflightOpen:false};
@@ -22,7 +24,7 @@ function toggleDone(t){
   if (t.repeat && !t.done){
     Object.assign(t, QuadrantSync.recordSession(t, today()));
     render();
-    toast(`Session ${t.doneCount} logged, 🔥 ${t.streak} in a row. Next: ${shortDate(t.date)}`, 3000);
+    toast(`Session ${t.doneCount} logged, ${t.streak} in a row. Next: ${shortDate(t.date)}`, 3000);
     return;
   }
   const wasDone = t.done, before = progressOf(t);
@@ -231,7 +233,7 @@ const REFRESH_INTERVAL_MS = 30000;
 const isUserEditing = () => {
   const el = document.activeElement;
   const typing = ["INPUT","TEXTAREA"].includes(el?.tagName) && el.type !== "password" && el.value !== "";
-  return $("#scrim").classList.contains("open") || typing;
+  return isSheetOpen() || typing;
 };
 // A redraw between press and release would swallow the click, so it waits until the pointer is up.
 const CLICK_SETTLE_MS = 100;  // a tap's click can follow its release by a few milliseconds
@@ -273,14 +275,12 @@ setInterval(refreshFromServer, REFRESH_INTERVAL_MS);
 /* ---------- Light and dark mode (per device; no choice means follow the device) ---------- */
 const THEME_KEY = "quadrant-theme";
 const deviceDark = matchMedia("(prefers-color-scheme: dark)");
-const SUN_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
-const MOON_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/></svg>`;
 const chosenTheme = () => document.documentElement.dataset.theme || null;
 const isDark = () => (chosenTheme() ?? (deviceDark.matches ? "dark" : "light")) === "dark";
 function showTheme(){
   const label = isDark() ? "Switch to light mode" : "Switch to dark mode";
   const btn = $("#themeBtn");
-  btn.innerHTML = isDark() ? SUN_ICON : MOON_ICON;
+  btn.innerHTML = icon(isDark() ? "sun" : "moon");
   btn.title = label; btn.setAttribute("aria-label", label);
   $("#themeColor").content = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
 }
@@ -339,13 +339,14 @@ function downloadICS(list){
 
 /* ---------- Reminders ---------- */
 const REMIND_CHANNELS = ["phone", "email"];
-const CHANNEL_LABELS = {phone:"📱 Phone", email:"✉️ Email"};
+const CHANNEL_LABELS = {phone:"Phone", email:"Email"};
+const CHANNEL_ICONS = {phone:"phone", email:"mail"};
 const REMIND_BEFORE_LABELS = {0:"At the deadline", 15:"15 minutes before", 60:"1 hour before", 1440:"1 day before"};
 const REMIND_AT_OPTION = "at";
 const hasReminder = t => !t.done && t.remindBy.length > 0 && Boolean(t.remindAt || t.date);
 function fmtRemindAt(value){ return new Date(value).toLocaleString(undefined, {weekday:"short", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"}); }
 function reminderSummary(t){
-  if (!t.remindBy.length) return t.remindAt || t.date ? "Pick 📱 Phone and/or ✉️ Email to get this reminder." : "No reminder.";
+  if (!t.remindBy.length) return t.remindAt || t.date ? "Pick Phone and/or Email to get this reminder." : "No reminder.";
   const how = t.remindBy.join(" and ");
   if (t.remindAt) return `Reminds by ${how} on ${fmtRemindAt(t.remindAt)}.`;
   if (!t.date) return `Set a date or pick a specific time to get reminded by ${how}.`;
@@ -418,7 +419,7 @@ function quadrantDefaultText(q){
   const how = remindBy.join(" and ");
   return `${how[0].toUpperCase()}${how.slice(1)}, ${REMIND_BEFORE_LABELS[remindBefore].toLowerCase()}`;
 }
-const quadrantLegend = () => `<ul class="qlegend">${[1,2,3,4].map(q => `<li style="--qc:${Q[q].c}"><span class="qbadge">${q}</span><b>${Q[q].name}</b><span class="qdesc">${esc(quadrantDefaultText(q))}</span></li>`).join("")}</ul>`;
+const quadrantLegend = () => `<ul class="qlegend">${[1,2,3,4].map(q => `<li style="${quadrantStyle(q)}"><span class="qbadge">${q}</span><b>${Q[q].name}</b><span class="qdesc">${esc(quadrantDefaultText(q))}</span></li>`).join("")}</ul>`;
 async function openNotifications(){
   await refreshPushInfo();
   const phone = phoneStatus();
@@ -429,7 +430,7 @@ async function openNotifications(){
     <div class="nsec"><h3>Phone notifications</h3><p>${esc(phone.text)}</p>
       ${phone.actions.length ? `<div class="btns">${phone.actions.map(a=>`<button class="btn ${a.primary?"primary":""}" id="${a.id}">${esc(a.label)}</button>`).join("")}</div>` : ""}</div>
     <div class="nsec"><h3>Email</h3><p>${esc(email)}</p></div>
-    <div class="nsec"><h3>Google Calendar</h3><p>Open a task and choose 📆 Google Calendar to add it, which alerts you with your calendar's default notification. Reminder emails include the same link.</p></div>
+    <div class="nsec"><h3>Google Calendar</h3><p>Open a task and choose Google Calendar to add it, which alerts you with your calendar's default notification. Reminder emails include the same link.</p></div>
     <div class="nsec"><h3>Reminders for new tasks</h3><p>Each quadrant starts tasks with its own reminder. Moving a task brings the new quadrant's reminder unless you changed it.</p>${quadrantLegend()}</div>
     <div class="btns"><button class="btn primary" id="nClose">Done</button></div>`;
   phone.actions.forEach(a => { $("#"+a.id).onclick = async () => {
@@ -547,7 +548,7 @@ async function openBackups(){
 
 /* ---------- Recently deleted: anything deleted in the last 30 days, restored one at a time ---------- */
 const RESTORE_HINT = "You can restore it from Recently deleted for 30 days.";
-const DELETED_ICONS = {matrix:"🗂", goal:"🎯", stage:"🪜", task:"✅"};
+const DELETED_ICONS = {matrix:"grid", goal:"target", stage:"steps", task:"check"};
 const SAVE_WAIT_STEP_MS = 200, SAVE_WAIT_LIMIT_MS = 10000;
 function deletedAge(ms){
   const days = Math.round((new Date(today()+"T00:00").getTime() - new Date(ms).setHours(0,0,0,0)) / DAY_MS);  // DAY_MS from goals.js
@@ -575,7 +576,7 @@ async function openDeleted(){
   if (!result) return;
   const body = result.items.length
     ? `<p>Deleted tasks, stages, goals and matrices are kept for 30 days.</p>
-       <ul class="plainlist">${result.items.map(item => `<li><span class="grow">${DELETED_ICONS[item.kind] ?? ""} ${esc(item.title)}<small>${esc(deletedAge(item.deletedAt))} · ${esc(item.detail)}</small></span>
+       <ul class="plainlist">${result.items.map(item => `<li><span class="grow">${DELETED_ICONS[item.kind] ? icon(DELETED_ICONS[item.kind]) : ""} ${esc(item.title)}<small>${esc(deletedAge(item.deletedAt))} · ${esc(item.detail)}</small></span>
          <button class="btn small" data-undelete="${esc(item.id)}">Restore</button></li>`).join("")}</ul>`
     : `<p>Nothing deleted in the last 30 days.</p>`;
   $("#sheet").innerHTML = `<h2>Recently deleted</h2><div class="nsec">${body}</div><div class="btns"><button class="btn primary" id="rdDone">Done</button></div>`;
@@ -620,7 +621,7 @@ function groupByDoneDay(tasks){
 function doneRowHTML(t, showMatrix){
   const where = showMatrix ? `<span class="tag">${esc(board(t.boardId)?.name ?? "")}</span>` : "";
   const time = t.doneAt ? `<span class="dtime">${clockTime(t.doneAt)}</span>` : "";
-  return `<li class="donerow" data-id="${esc(t.id)}"><span class="qnum" style="background:${Q[t.q].c}">${t.q}</span>
+  return `<li class="donerow" data-id="${esc(t.id)}"><span class="qnum" style="${quadrantStyle(t.q)}">${t.q}</span>
     <span class="grow dtitle">${esc(t.title)} ${where}</span>${time}<button class="btn" data-reopen>Reopen</button></li>`;
 }
 function openDoneLog(scope = "this"){
@@ -773,20 +774,29 @@ async function addMatrix(){
 }
 
 /* ---------- Rendering ---------- */
+// A tag that is only a picture still needs its words, for a screen reader and on hover.
+const iconTagHTML = (label, content) => `<span class="tag" role="img" aria-label="${esc(label)}" title="${esc(label)}">${content}</span>`;
+// The words are hidden where a row has no room for them, and stay the tag's accessible name.
+const goalTagHTML = goal => `<span class="tag goaltag" title="${esc(goal.title)}">${icon("target")} <span class="goalname">${esc(goal.title)}</span></span>`;
+function repeatTagHTML(t){
+  const label = [REPEAT_LABELS[t.repeat], t.streak ? `${t.streak} in a row` : "", plural(t.doneCount, "session")].filter(Boolean).join(", ");
+  const content = t.streak ? `${icon("repeat")} ${icon("flame")} ${t.streak}` : `${icon("repeat")} ${REPEAT_LABELS[t.repeat]}`;
+  return iconTagHTML(label, content);
+}
 // showDay false leaves the date out where a heading already says it, keeping the time.
 function metaTags(t, showBoard, {showGoal = true, showDay = true} = {}){
   const out = [];
   if (showBoard){ const b = board(t.boardId); if (b) out.push(`<span class="tag">${esc(b.name)}</span>`); }
   const goal = showGoal && S.goals.find(g => g.id === t.goalId);
-  if (goal) out.push(`<span class="tag goaltag">🎯 ${esc(goal.title)}</span>`);
-  if (t.repeat) out.push(`<span class="tag" title="${esc(REPEAT_LABELS[t.repeat])}, ${t.doneCount} sessions">🔁 ${t.streak ? `🔥 ${t.streak}` : esc(REPEAT_LABELS[t.repeat])}</span>`);
+  if (goal) out.push(goalTagHTML(goal));
+  if (t.repeat) out.push(repeatTagHTML(t));
   if (t.date){
     const day = t.date===today() ? "Today" : monthDay(t.date);
     const when = [showDay ? day : "", esc(t.time)].filter(Boolean).join(", ");
     if (when) out.push(`<span class="tag ${isLate(t)?"late":""}">${when}</span>`);
   }
-  if (hasReminder(t)) out.push(`<span class="tag" title="${esc(reminderSummary(t))}">🔔</span>`);
-  if (t.notes) out.push(`<span class="tag">📝</span>`);
+  if (hasReminder(t)) out.push(iconTagHTML(reminderSummary(t), icon("bell")));
+  if (t.notes) out.push(iconTagHTML("Has notes", icon("note")));
   return out.join("");
 }
 function sortTasks(arr){
@@ -798,7 +808,7 @@ function renderBoards(){
   const boards = personaBoards();
   let h = "";
   const filters = S.view !== "matrix";
-  if (filters) h += `<button class="board ${S.listBoard==="all"?"on":""}" data-board="all">All boards <span class="n">${personaTasks().filter(t=>!t.done).length}</span></button>`;
+  if (filters) h += `<button class="board ${S.listBoard==="all"?"on":""}" data-board="all">All matrices <span class="n">${personaTasks().filter(t=>!t.done).length}</span></button>`;
   boards.forEach(b=>{
     const on = filters ? S.listBoard===b.id : S.active===b.id;
     h += `<button class="board ${on?"on":""}" data-board="${esc(b.id)}">${esc(b.name)} <span class="n">${counts(b.id)}</span></button>`;
@@ -841,12 +851,11 @@ function inflightHTML(){
 }
 function flightChipHTML(t){
   const reason = t.blockedReason ? `<small class="freason">${esc(t.blockedReason)}</small>` : "";
-  return `<button class="flight" data-id="${esc(t.id)}" data-act="edit" style="--qc:${Q[t.q].c}"><span class="qnum">${t.q}</span>
+  return `<button class="flight" data-id="${esc(t.id)}" data-act="edit" style="${quadrantStyle(t.q)}"><span class="qnum">${t.q}</span>
     <span class="status s-${t.status}">${statusFaceHTML(t)}</span><span class="ftext"><span class="ftitle">${esc(t.title)}</span>${reason}</span></button>`;
 }
-const quadrantStyle = q => `--qc:${Q[q].c};--qs:${Q[q].s}`;
 function tileTitleHTML(t){
-  const status = TodayRules.isStarted(t) ? `<span class="status s-${t.status}">${statusFaceHTML(t)}</span>` : "";
+  const status = TodayRules.isStarted(t) ? `<span class="status s-${t.status}" role="img" aria-label="${QuadrantSync.STATUS_LABELS[t.status]}">${statusFaceHTML(t)}</span>` : "";
   const late = isLate(t) ? `<span class="tlate">${monthDay(t.date)}</span>` : "";
   return `<span class="ttitle">${status}${late}${esc(t.title)}</span>`;
 }
@@ -857,8 +866,9 @@ function tileHTML(q, tasks, {inTodayCount = 0, limit = TILE_TITLES, action = "Op
   const isOneLine = lowScreen.matches || shown.length > TILE_TITLES;
   const count = open.length + inTodayCount;
   const rest = [moreCount ? `+${moreCount} more` : "", inTodayCount ? `+${inTodayCount} in Today` : ""].filter(Boolean).join(" · ");
-  const inToday = inTodayCount ? `, ${inTodayCount} in Today` : "";
-  return `<button type="button" class="tile ${isOneLine ? "oneline" : ""}" data-tile="${q}" style="${quadrantStyle(q)}" aria-label="${Q[q].name}, ${count} open${inToday}. ${action}">
+  const blockedCount = open.filter(t => t.status === "blocked").length;
+  const details = [`${count} open`, inTodayCount ? `${inTodayCount} in Today` : "", blockedCount ? `${blockedCount} blocked` : ""].filter(Boolean).join(", ");
+  return `<button type="button" class="tile ${isOneLine ? "oneline" : ""}" data-tile="${q}" style="${quadrantStyle(q)}" aria-label="${Q[q].name}, ${details}. ${action}">
     <span class="tilehead"><span class="qbadge">${q}</span><span class="qtitle">${Q[q].name}</span><span class="tilecount">${count}</span></span>
     ${shown.map(tileTitleHTML).join("")}${rest ? `<span class="tilerest">${rest}</span>` : ""}
   </button>`;
@@ -919,22 +929,26 @@ function focusedTileQuadrant(){
 function restoreTileFocus(q){
   if (q) ($("#main [data-all-quadrants]") ?? $(`#main [data-tile="${q}"]`))?.focus();
 }
+const GCAL_LABEL = "Add to Google Calendar";
+const gcalLinkHTML = (t, extraClass = "") => `<a class="mini ${extraClass}" href="${esc(gcalUrl(t))}" target="_blank" rel="noopener" title="${GCAL_LABEL}" aria-label="${GCAL_LABEL}">${icon("calendar")}</a>`;
+// The title is a button, so that a task opens from the keyboard; the rest of the block opens it by mouse or touch.
+const taskTitleHTML = (t, details = "") => `<div class="cbody" data-act="edit"><button type="button" class="ct" data-act="edit">${esc(t.title)}</button>${details}</div>`;
 function cardHTML(t){
   return `<div class="card ${t.done?"done":""}" draggable="true" data-id="${esc(t.id)}">
     ${checkHTML(t)}
-    <div class="cbody" data-act="edit"><div class="ct">${esc(t.title)}${blockedLineHTML(t)}</div><div class="cmeta">${metaTags(t,false)}</div></div>
+    ${taskTitleHTML(t, `${blockedLineHTML(t)}<div class="cmeta">${metaTags(t,false)}</div>`)}
     <div class="cact">
-      <a class="mini hide-m" href="${esc(gcalUrl(t))}" target="_blank" rel="noopener" title="Add to Google Calendar" style="text-decoration:none">📆</a>
-      <button class="mini" data-act="menu" title="More">⋮</button>
+      ${gcalLinkHTML(t, "hide-m")}
+      <button class="mini" data-act="menu" title="More" aria-label="More">⋮</button>
     </div></div>`;
 }
 // How the open tasks split across the quadrants: one bar, each segment as wide as its share.
 function spreadHTML(open){
   const counts = [1,2,3,4].map(n => ({n, count: open.filter(t=>t.q===n).length}));
   const bar = open.length
-    ? counts.filter(c=>c.count).map(c=>`<button data-jump="${c.n}" style="--qc:${Q[c.n].c};flex:${c.count}" aria-label="${Q[c.n].name}: ${c.count} open"></button>`).join("")
+    ? counts.filter(c=>c.count).map(c=>`<button data-jump="${c.n}" style="${quadrantStyle(c.n)};flex:${c.count}" aria-label="${Q[c.n].name}: ${c.count} open"></button>`).join("")
     : "";
-  const legend = counts.map(c=>`<button data-jump="${c.n}" style="--qc:${Q[c.n].c}"><i></i>${Q[c.n].name} <b>${c.count}</b></button>`).join("");
+  const legend = counts.map(c=>`<button data-jump="${c.n}" style="${quadrantStyle(c.n)}"><i></i>${Q[c.n].name} <b>${c.count}</b></button>`).join("");
   return `<div class="spread"><div class="bar" role="img" aria-label="Open tasks by quadrant">${bar}</div><div class="legend">${legend}</div></div>`;
 }
 function renderList(){
@@ -952,27 +966,28 @@ function renderList(){
     <select id="sort"><option value="due">By quadrant, then due date</option><option value="flat">One list, by due date</option></select>
     <button class="btn" id="exportIcs" title="Download visible tasks as .ics">Export .ics</button>
   </div>`;
-  const row = t => `<div class="row ${t.done?"done":""}" data-id="${esc(t.id)}" style="--qc:${Q[t.q].c}">
+  const dot = (t, n) => `<button class="dot" style="${quadrantStyle(n)}" data-move="${n}" aria-pressed="${t.q===n}" title="Move to Q${n} · ${Q[n].name}" aria-label="Move to Q${n} · ${Q[n].name}">${n}</button>`;
+  const row = t => `<div class="row ${t.done?"done":""}" data-id="${esc(t.id)}" style="${quadrantStyle(t.q)}">
       ${checkHTML(t)}
-      <div class="ct" data-act="edit">${esc(t.title)}${blockedLineHTML(t)}</div>
+      ${taskTitleHTML(t, blockedLineHTML(t))}
       <div class="rowside"><div class="cmeta">${metaTags(t,showBoard)}</div>
-        <div style="display:flex;gap:8px;align-items:center">
-          <div class="dots">${[1,2,3,4].map(n=>`<button class="dot ${t.q===n?"on":""}" style="background:${Q[n].c}" data-move="${n}" title="Move to Q${n} · ${Q[n].name}">${n}</button>`).join("")}</div>
-          <a class="mini" href="${esc(gcalUrl(t))}" target="_blank" rel="noopener" title="Add to Google Calendar" style="text-decoration:none">📆</a>
-        </div></div></div>`;
+        <div class="rowtools"><div class="dots">${[1,2,3,4].map(n => dot(t, n)).join("")}</div>${gcalLinkHTML(t)}</div></div></div>`;
   if (!tasks.length) h += `<div class="rows"><div class="empty">No tasks match.</div></div>`;
   else if (S.listSort==="flat") h += `<div class="rows">${sortTasks(tasks).map(row).join("")}</div>`;
   else [1,2,3,4].forEach(n=>{
     const g = sortTasks(tasks.filter(t=>t.q===n)); if (!g.length) return;
-    h += `<div class="group" id="g${n}" style="--qc:${Q[n].c};--qs:${Q[n].s}"><div class="ghead"><div class="qbadge">${n}</div><h3>${Q[n].name}</h3><span class="gsub">${Q[n].sub}</span><span class="qcount">${g.length}</span></div><div class="rows">${g.map(row).join("")}</div></div>`;
+    h += `<div class="group" id="g${n}" style="${quadrantStyle(n)}"><div class="ghead"><div class="qbadge">${n}</div><h3>${Q[n].name}</h3><span class="gsub">${Q[n].sub}</span><span class="qcount">${g.length}</span></div><div class="rows">${g.map(row).join("")}</div></div>`;
   });
   $("#main").innerHTML = h;
   $("#status").value = S.listStatus; $("#sort").value = S.listSort;
 }
+// The focused control of the part render() replaces.
+const pageFocusRef = () => (document.activeElement?.closest("#main, #boards") ? focusRefOf(document.activeElement) : "");
 function render(){
   const addBoxSelection = todayAddSelection();
   const quadrantState = keptQuadrantState();
   const tileFocus = focusedTileQuadrant();
+  const focusRef = pageFocusRef();
   renderedDate = today();
   resolveActive();
   if (S.listBoard!=="all" && !personaBoardIds().has(S.listBoard)) S.listBoard = "all";
@@ -984,6 +999,7 @@ function render(){
   // after the mic, which moves a box and so drops its focus
   restoreTodayAddSelection(addBoxSelection);
   restoreQuadrantState(quadrantState);
+  focusByRef(focusRef);
   restoreTileFocus(tileFocus);
   save();
 }
@@ -1010,7 +1026,7 @@ function savedMessage(t, {isNew}){
 const selectOptionsHTML = (labels, selected) => Object.entries(labels)
   .map(([value,label])=>`<option value="${value}" ${selected===value?"selected":""}>${label}</option>`).join("");
 function quadrantPickHTML(q){
-  const buttons = [1,2,3,4].map(n=>`<button type="button" data-q="${n}" class="${q===n?"on":""}" style="--qc:${Q[n].c};--qs:${Q[n].s}">${Q[n].name}<small>${Q[n].sub}</small></button>`).join("");
+  const buttons = [1,2,3,4].map(n=>`<button type="button" data-q="${n}" class="${q===n?"on":""}" style="${quadrantStyle(n)}">${Q[n].name}<small>${Q[n].sub}</small></button>`).join("");
   return `<div class="field"><label>Quadrant</label><div class="qpick">${buttons}</div></div>`;
 }
 // What nearly every task needs, so it is always on show.
@@ -1024,7 +1040,7 @@ function mainFieldsHTML(t){
 }
 function reminderFieldHTML(){
   return `<div class="field remind" id="fRemind"><label>Remind me</label>
-      <div class="chips">${REMIND_CHANNELS.map(c=>`<button type="button" class="chip" data-ch="${c}">${CHANNEL_LABELS[c]}</button>`).join("")}</div>
+      <div class="chips">${REMIND_CHANNELS.map(c=>`<button type="button" class="chip" data-ch="${c}">${icon(CHANNEL_ICONS[c])} ${CHANNEL_LABELS[c]}</button>`).join("")}</div>
       <div class="remindwhen">
         <select id="fWhen" aria-label="When to remind">${selectOptionsHTML(REMIND_BEFORE_LABELS)}<option value="${REMIND_AT_OPTION}">At a specific time…</option></select>
         <input id="fRemindAt" type="datetime-local" aria-label="Reminder time">
@@ -1048,15 +1064,15 @@ function moreFieldsHTML(t, {allPersonas}){
       <div class="field"><label for="fStage">Stage</label><select id="fStage"></select></div>
     </div>
     <div class="grid2">
-      <div class="field"><label for="fDur">Minutes</label><input id="fDur" type="number" min="5" step="5" value="${t.dur||30}"></div>
+      <div class="field"><label for="fDur">Minutes</label><input id="fDur" type="number" min="1" value="${t.dur||30}"></div>
       <div class="field"><label for="fRepeat">Repeat</label><select id="fRepeat"><option value="">Doesn't repeat</option>${selectOptionsHTML(repeatLabels, t.repeat)}</select></div>
     </div>
     ${reminderFieldHTML()}
     ${progressFieldsHTML(t)}
     <div class="field"><label for="fNotes">Notes</label><textarea id="fNotes" placeholder="Details, links…">${esc(t.notes)}</textarea></div>
     <div class="btns">
-      <a class="btn gcal" id="fGcal" href="#" target="_blank" rel="noopener">📆 Google Calendar</a>
-      <button class="btn" id="fIcs" title="Apple / Outlook">⬇ .ics</button>
+      <a class="btn gcal" id="fGcal" href="#" target="_blank" rel="noopener">${icon("calendar")} Google Calendar</a>
+      <button class="btn" id="fIcs" title="Apple / Outlook">${icon("download")} .ics</button>
     </div>
   </details>`;
 }
@@ -1077,7 +1093,7 @@ function refreshReminderFields(t){
   [...when.options].forEach(o=>{ if (o.value!==REMIND_AT_OPTION) o.disabled = !typed.date; });
   when.value = t.remindAt ? REMIND_AT_OPTION : String(t.remindBefore);
   at.hidden = !t.remindAt; at.value = t.remindAt;
-  $("#fRemind").style.cssText = `--qc:${Q[t.q].c};--qs:${Q[t.q].s}`;
+  $("#fRemind").style.cssText = quadrantStyle(t.q);
   $("#fRemindHint").innerHTML = `<p class="rsum">${esc(reminderSummary(typed))}</p>`
     + `<ul class="rwarn">${reminderWarnings(typed).map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`;
 }
@@ -1193,7 +1209,7 @@ function bindEditorActions(t, {isNew, onCommit}){
   $("#fGcal").onclick = e => { if (!commit()){ e.preventDefault(); return; } e.currentTarget.href = gcalUrl(t); render(); toast("Opening Google Calendar…"); };
   $("#fIcs").onclick = () => { if (commit()){ render(); downloadICS([t]); } };
   if (!isNew) $("#fDel").onclick = () => removeTask(t.id, true);
-  $("#fTitle").onkeydown = e => { if (e.key==="Enter") $("#fSave").click(); };
+  pressOnEnter($("#fTitle"), $("#fSave"));
 }
 // presets fill a new task, e.g. its goal and stage when it's added from a goal. onCommit runs once the task is stored.
 // Opened on Today, the Matrix and Goal lists cover both personas.
@@ -1236,7 +1252,7 @@ function askText(title, value, label, allowEmpty = false){
     const done = v => { closeSheet(); res(v); };
     $("#aOk").onclick = () => done($("#aIn").value.trim() || (allowEmpty ? "" : null));
     $("#aNo").onclick = () => done(null);
-    $("#aIn").onkeydown = e => { if (e.key==="Enter") $("#aOk").click(); };
+    pressOnEnter($("#aIn"), $("#aOk"));
     openSheet(); setTimeout(()=>{ const i=$("#aIn"); i.focus(); i.select(); }, 50);
   });
 }
@@ -1248,15 +1264,45 @@ function askConfirm(title, msg, okLabel){
     openSheet();
   });
 }
-// Every sheet gets a close button, whichever function filled it.
+// The attributes that tell one control from its neighbours.
+const FOCUS_ATTRIBUTES = ["data-id","data-act","data-tile","data-move","data-board","data-goal-tab","data-goal-new","data-goal-open","data-goal-back","data-goal-menu","data-stage-menu","data-stage-add","data-add-details","data-show-all","data-do-today","data-all-quadrants"];
+// A selector that finds a control again after a re-render has replaced it; "" for one that can't be told apart.
+function focusRefOf(el){
+  if (!el || el === document.body) return "";
+  if (el.id) return `#${CSS.escape(el.id)}`;
+  const own = FOCUS_ATTRIBUTES.filter(a => el.hasAttribute(a)).map(a => `[${a}="${CSS.escape(el.getAttribute(a))}"]`).join("");
+  if (!own) return "";
+  const owner = el.parentElement.closest("[data-id]");
+  return `${owner ? `[data-id="${CSS.escape(owner.dataset.id)}"] ` : ""}${el.tagName.toLowerCase()}${own}`;
+}
+function focusByRef(ref){
+  if (ref) document.querySelector(ref)?.focus({preventScroll:true});
+}
+const isSheetOpen = () => $("#scrim").classList.contains("open");
+let sheetOpener = "";  // what to give the focus back to
+// Enter in a text box presses its button. The key is used up here: closing the sheet moves the focus, and the same
+// Enter would otherwise press whatever got it.
+function pressOnEnter(input, button){
+  input.onkeydown = e => { if (e.key==="Enter"){ e.preventDefault(); button.click(); } };
+}
+// Every sheet gets a close button, whichever function filled it. The page behind it is out of reach while it is open.
 function openSheet(){
   Dictation.stopAll();
   const sheet = $("#sheet");
+  if (!isSheetOpen()) sheetOpener = focusRefOf(document.activeElement);
   if (!sheet.querySelector(".sheet-close")) sheet.insertAdjacentHTML("afterbegin", `<button type="button" class="sheet-close" aria-label="Close">✕</button>`);
   sheet.querySelector(".sheet-close").onclick = closeSheet;
   $("#scrim").classList.add("open");
+  $(".app").inert = true;
+  sheet.focus({preventScroll:true});
 }
-function closeSheet(){ Dictation.stopAll(); $("#scrim").classList.remove("open", "side"); }
+function closeSheet(){
+  Dictation.stopAll();
+  if (!isSheetOpen()) return;
+  $("#scrim").classList.remove("open", "side");
+  $(".app").inert = false;
+  focusByRef(sheetOpener);
+}
 // iOS shows the keyboard over the layout viewport; sizing the scrim to the visual one keeps the sheet and its close button on screen.
 function syncVisualViewport(){
   const vv = window.visualViewport, root = document.documentElement.style;
@@ -1283,7 +1329,8 @@ function menuRowHTML({label, buttons}, actionAttr){
 function menuItemHTML(item, actionAttr){
   if (item === "-") return `<hr style="border:0;border-top:1px solid var(--line);margin:4px 0">`;
   if (item.buttons) return menuRowHTML(item, actionAttr);
-  return `<button ${actionAttr(item.fn)} ${item.color?`style="color:${item.color}"`:""}>${item.label}</button>`;
+  const picture = item.icon ? icon(item.icon) : "";
+  return `<button ${actionAttr(item.fn)} ${item.color?`style="color:${item.color}"`:""}>${picture}${item.label}</button>`;
 }
 function openMenu(anchor, items){
   const m = $("#menu"), actions = [];
@@ -1293,14 +1340,15 @@ function openMenu(anchor, items){
   const r = anchor.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
   m.style.left = Math.max(8, Math.min(innerWidth-mw-8, r.right-mw))+"px";
   m.style.top = (r.bottom+mh+8 > innerHeight ? Math.max(8, r.top-mh-4) : r.bottom+4)+"px";
-  m.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ closeMenu(); actions[+b.dataset.i](); });
+  // back to the menu's button first, so that a sheet opened from here returns there
+  m.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{ closeMenu(); anchor.focus({preventScroll:true}); actions[+b.dataset.i](); });
 }
 function closeMenu(){ $("#menu").classList.remove("open"); }
 document.addEventListener("click", e=>{ if (!e.target.closest("#menu, [data-act=menu], [data-act=status], #moreBtn, [data-board], [data-opens-menu]")) closeMenu(); });
 
 function quadrantRow(t){
   return {label:"Quadrant", buttons:[1,2,3,4].map(n=>({
-    text:n, name:`${n} · ${Q[n].name}`, pressed:t.q===n, style:`--qc:${Q[n].c};--qs:${Q[n].s}`,
+    text:n, name:`${n} · ${Q[n].name}`, pressed:t.q===n, style:quadrantStyle(n),
     fn:()=>{
       const current = task(t.id);  // a background refresh replaces the task objects while the menu is open
       if (!current || current.q===n) return;
@@ -1322,7 +1370,7 @@ function orderRow(t){
   }))};
 }
 function taskMenu(anchor, t){
-  openMenu(anchor, [quadrantRow(t), orderRow(t), "-", {label:"🗑 Delete", color:"var(--q1)", fn:()=>removeTask(t.id)}]);
+  openMenu(anchor, [quadrantRow(t), orderRow(t), "-", {label:"Delete", icon:"trash", color:"var(--q1)", fn:()=>removeTask(t.id)}]);
 }
 function boardMenu(anchor, id){
   openMenu(anchor, [
@@ -1354,7 +1402,7 @@ function openEditMatrix(id){
     then(current);
   };
   $("#emName").oninput = () => { $("#emSave").disabled = !typedName(); };
-  $("#emName").onkeydown = e => { if (e.key==="Enter") $("#emSave").click(); };
+  pressOnEnter($("#emName"), $("#emSave"));
   $("#emCopy").onclick = closeWithName(duplicateBoard);
   $("#emMove").onclick = closeWithName(current => moveBoardToPersona(current, otherPersonaId(current.persona)));
   $("#emClear").onclick = closeWithName(clearCompleted);
@@ -1403,7 +1451,7 @@ function openPersonaSettings(){
     <div class="field"><label for="psTo">To</label><input id="psTo" type="time" value="${settings.remindTo}"></div>
     <div class="field"><label>On these days</label><div class="chips" id="psDays">${WEEKDAYS.map(([label, n]) => `<button type="button" class="chip" data-day="${n}" aria-pressed="${days.has(n)}">${label}</button>`).join("")}</div></div>
     <div class="field"><label for="psBoard">Open this matrix first</label><select id="psBoard"><option value="">Last used</option>${personaBoards().map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("")}</select></div>
-    ${chosenTheme() ? `<div class="field"><button type="button" class="btn" id="psTheme">◐ Match device theme</button></div>` : ""}
+    ${chosenTheme() ? `<div class="field"><button type="button" class="btn" id="psTheme">${icon("contrast")} Match device theme</button></div>` : ""}
     <p class="tokenhint" id="psError" role="alert" style="color:var(--q1)"></p>
     <div class="btns"><button class="btn" id="psCancel">Cancel</button><button class="btn primary" id="psSave">Save</button></div>`;
   $("#psBoard").value = settings.defaultBoardId;
@@ -1451,15 +1499,15 @@ function exportOpenTasks(){
 }
 function openDataSheet(){
   const actions = [
-    {label:"🗄 Backups", fn:openBackups},
-    {label:"🗑 Recently deleted", fn:openDeleted},
-    {label:"⬇ Export backup (.json)", fn:()=>downloadBackupFile(S, today())},
-    {label:"⬆ Import backup", fn:()=>$("#importFile").click()},
-    {label:"📆 Export all open tasks (.ics)", fn:exportOpenTasks},
-    ...(readLegacy() ? [{label:"⬆ Add tasks from the old version (this browser)", fn:mergeLegacy}] : []),
+    {label:"Backups", icon:"archive", fn:openBackups},
+    {label:"Recently deleted", icon:"trash", fn:openDeleted},
+    {label:"Export backup (.json)", icon:"download", fn:()=>downloadBackupFile(S, today())},
+    {label:"Import backup", icon:"upload", fn:()=>$("#importFile").click()},
+    {label:"Export all open tasks (.ics)", icon:"calendar", fn:exportOpenTasks},
+    ...(readLegacy() ? [{label:"Add tasks from the old version (this browser)", icon:"upload", fn:mergeLegacy}] : []),
   ];
   $("#sheet").innerHTML = `<h2>Data &amp; backups</h2>
-    <div class="btns stack">${actions.map(({label}, i) => `<button class="btn" data-action="${i}">${label}</button>`).join("")}</div>`;
+    <div class="btns stack">${actions.map((action, i) => `<button class="btn" data-action="${i}">${icon(action.icon)} ${action.label}</button>`).join("")}</div>`;
   $("#sheet").querySelectorAll("[data-action]").forEach(button => {
     button.onclick = () => { closeSheet(); actions[+button.dataset.action].fn(); };
   });
@@ -1478,10 +1526,10 @@ $("#inflightBtn").onclick = toggleInflight;
 initGoalEvents();
 initTodayEvents();
 $("#moreBtn").onclick = e => openMenu(e.currentTarget, [
-  {label:"⚙ Settings", fn:openPersonaSettings},
-  {label:"🔔 Reminders", fn:openNotifications},
-  {label:"👤 Account", fn:()=>openAccount()},
-  {label:"🗄 Data & backups", fn:openDataSheet},
+  {label:"Settings", icon:"gear", fn:openPersonaSettings},
+  {label:"Reminders", icon:"bell", fn:openNotifications},
+  {label:"Account", icon:"user", fn:()=>openAccount()},
+  {label:"Data & backups", icon:"archive", fn:openDataSheet},
 ]);
 $("#importFile").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -1543,9 +1591,11 @@ $("#main").addEventListener("dragover", e=>{ const q=e.target.closest(".quad"); 
 $("#main").addEventListener("drop", e=>{ const q=e.target.closest(".quad"); if (!q||!dragId) return; e.preventDefault(); const t=task(dragId); const n=+q.dataset.q; if (t && t.q!==n){ moveTask(t, n); toast(`Moved to ${Q[n].name}`); } dragId=null; render(); });
 
 /* Touch: long-press a card to open the task menu */
-let lp;
-$("#main").addEventListener("touchstart", e=>{ const c=e.target.closest(".card, .trow"); if (!c||e.target.closest("button")) return; lp=setTimeout(()=>{ navigator.vibrate?.(15); taskMenu(c, task(c.dataset.id)); }, 480); }, {passive:true});
-["touchend","touchmove","touchcancel"].forEach(ev=>$("#main").addEventListener(ev, ()=>clearTimeout(lp), {passive:true}));
+let lp, didLongPress = false;
+$("#main").addEventListener("touchstart", e=>{ didLongPress=false; const c=e.target.closest(".card, .trow"); if (!c||e.target.closest("button:not(.ct)")) return; lp=setTimeout(()=>{ didLongPress=true; navigator.vibrate?.(15); taskMenu(c, task(c.dataset.id)); }, 480); }, {passive:true});
+["touchmove","touchcancel"].forEach(ev=>$("#main").addEventListener(ev, ()=>clearTimeout(lp), {passive:true}));
+// Without this, the release after a long press would also click the title and open the task over its menu.
+$("#main").addEventListener("touchend", e=>{ clearTimeout(lp); if (didLongPress) e.preventDefault(); }, {passive:false});
 
 applyRoute();
 sync.token() ? loadFromServer() : showLogin();

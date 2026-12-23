@@ -3,8 +3,12 @@
 A fast, installable Eisenhower-matrix planner that works on desktop and mobile. It has no build step and no runtime dependencies. Inspired by eisenapp, dcyde and EisenhowerMatrixPlanner.
 
 ## Features
-- **4-quadrant matrix**: Do first, Schedule, Delegate, Eliminate, all on one screen. On computers the quadrants fill the window and scroll inside; drag cards between them. On phones they are four tiles; tap one for its full list (`/work/q1` … `/work/q4`). Tasks in progress or blocked are summed up in one line that opens. A card's menu (⋮, or long-press on mobile) moves it in one tap to another quadrant or to the top, up or down within its quadrant, and deletes it (with Undo).
+- **Today**, the page the app opens on (`/today`): Overdue, Today, In progress and Make time for, across Work and Personal (or filtered to one). The add box puts a task in Schedule for today. **Do today** moves an undated Schedule task to today. On wide windows the last used matrix sits beside the list as four tiles.
+- **4-quadrant matrix**: Do first, Schedule, Delegate, Eliminate, all on one screen. On computers the quadrants fill the window and scroll inside; drag cards between them. On phones they are four tiles; tap one for its full list (`/work/q1` … `/work/q4`). Tasks in progress or blocked are summed up in one **In flight** line (for example *2 in progress · 1 blocked*) that opens into their chips. A card's menu (⋮, or long-press on mobile) moves it in one tap to another quadrant or to the top, up or down within its quadrant, and deletes it (with Undo).
 - **Multiple matrices** (Personal, Work, Side project…). You can create, rename, duplicate and delete them.
+- **Task form**: title, quadrant, date and time are on show; matrix, goal, stage, minutes, repeat, reminder, progress and notes are under **More options**, whose closed line says what is set. Save and Cancel stay in view.
+- **Addresses**: `/today`, `/work` and `/personal` (the matrix), `/work/q1` … `/q4` (one quadrant on a phone), `/work/goals` and `/work/tasks`. Back and Forward work, and an unknown address opens Today.
+- **Keyboard and touch**: every task title is a button, the focus returns to where you were after a dialog closes, and on touch screens the small controls have a 44 px tap area.
 - **All tasks view**: every task in one list, grouped by quadrant or flat, with filters for matrix and status, search, and per-row quadrant switching.
 - **Google Calendar**: one tap opens a prefilled Google Calendar event (timed, or all-day if no time is set). `.ics` export works with Apple Calendar and Outlook.
 - **Voice typing**: a mic on the task and notes fields, and on the quick-add boxes (which add the task as soon as you stop speaking), turns speech into text (Chrome, Edge and Safari; hidden where the browser can't do it, and on phone-width screens, whose keyboards have their own mic).
@@ -29,12 +33,12 @@ and **⋯ → Data & backups → Import backup** on the live site.
 The **Goals** tab plans bigger aims, like learning a language or running a 10K.
 - **New goal**: a title, why it matters, a target date, optional stages (one per line), and a matrix: a new matrix for
   the goal, or one you already have. Goal tasks are ordinary tasks of that matrix, so they also show in the matrix
-  (tagged 🎯) and get reminders.
+  (tagged with a target) and get reminders.
 - **Open a goal** to see its progress (one-off tasks done), its **Practice**, and each stage with its tasks. Add a task
   straight into a stage (it starts in Schedule), add, rename, reorder or delete stages, and edit, finish or delete the
   goal. Deleting a goal keeps its tasks, without the goal.
 - **Practice** repeats every day, every weekday or every week. Ticking it logs a session instead of finishing it: the
-  session count goes up, the 🔥 streak grows when it's done on or before its date (and restarts at 1 when late), and
+  session count goes up, the streak (shown with a flame) grows when it's done on or before its date (and restarts at 1 when late), and
   the task moves to its next date, so its reminder comes back too.
 - In the task editor, **Goal**, **Stage** and **Repeat** link any task to a goal (it moves to the goal's matrix) or
   make it repeat.
@@ -48,7 +52,7 @@ Worker secret `APP_PASSWORD`, the app's old shared password), your email and a p
 After that, sign-up is closed and the shared password no longer opens the app or the MCP server. Until you set up the
 account, the shared password keeps working as before.
 
-- **⋯ → 👤 Account**: change your password (other devices then sign in again), sign out, and create or revoke access
+- **⋯ → Account**: change your password (other devices then sign in again), sign out, and create or revoke access
   tokens for AI assistants.
 - Five wrong passwords in a row lock sign-in for 15 minutes.
 - **Forgot your password?** Clear the account and set it up again with the setup key. Your tasks are not touched:
@@ -58,12 +62,12 @@ account, the shared password keeps working as before.
 
 ## Recently deleted
 Anything deleted (a task, a stage, a goal, or a whole matrix with its tasks and goals) is kept for 30 days, whichever
-device or AI assistant deleted it. **⋯ → 🗄 Data & backups → Recently deleted** lists it with **Restore**, which brings back just that
+device or AI assistant deleted it. **⋯ → Data & backups → Recently deleted** lists it with **Restore**, which brings back just that
 one item. A task or goal whose matrix is gone too goes into the first matrix; a restored goal re-links its tasks.
 
 ## Backups
 Every night at 03:00 UTC the Worker saves all matrices and tasks to the R2 bucket `quadrant-planner-backups` as
-`backups/YYYY-MM-DD.json`, and keeps the last 30 days. **⋯ → 🗄 Data & backups → Backups** lists them with **Download** and
+`backups/YYYY-MM-DD.json`, and keeps the last 30 days. **⋯ → Data & backups → Backups** lists them with **Download** and
 **Restore** (restore replaces everything on every device, after asking). The files have the same format as
 **⋯ → Data & backups → Export backup**, so **⋯ → Data & backups → Import backup** reads them too. On top of that, Cloudflare D1 Time Travel can roll the
 whole database back to any minute of the last 7 days (`npx wrangler d1 time-travel restore quadrant-planner --timestamp=...`).
@@ -71,7 +75,7 @@ whole database back to any minute of the last 7 days (`npx wrangler d1 time-trav
 Turn backups on once: enable R2 in the Cloudflare dashboard, then `npx wrangler r2 bucket create quadrant-planner-backups`.
 
 ## Reminders
-Each task can remind you by **📱 Phone** (a notification on every device where you turned them on) and/or **✉️ Email**.
+Each task can remind you by **Phone** (a notification on every device where you turned them on) and/or **Email**.
 In the task editor, under **Remind me**, pick the channels and when:
 - **At the deadline**, **15 minutes**, **1 hour** or **1 day before**. These need a date; a date without a time counts as 09:00.
 - **At a specific time…**: any date and time, even for a task without a deadline.
@@ -91,7 +95,7 @@ Times use the `TIME_ZONE` variable. Reminder emails include an **Add to Google C
 with your calendar's default notification. Through MCP, `add_task` and `update_task` take `remind_by`,
 `remind_before` and `remind_at`.
 
-**Turn on phone notifications** on each device: **⋯ → 🔔 Reminders → Turn on**, then **Send test**.
+**Turn on phone notifications** on each device: **⋯ → Reminders → Turn on**, then **Send test**.
 On iPhone (iOS 16.4 or later), first open the site in Safari, tap **Share → Add to Home Screen**, and open Quadrant
 from the home screen; notifications only work there.
 
@@ -118,7 +122,7 @@ New keys make every device turn notifications on again.
   and if the GitHub Actions deploy token is ever added, anyone who can push to `main` can deploy code.
 
 ## Use it from Claude Code or Gemini CLI (MCP)
-The Worker also serves an MCP server at `/mcp`, opened with an access token from **⋯ → 👤 Account** (until you set up
+The Worker also serves an MCP server at `/mcp`, opened with an access token from **⋯ → Account** (until you set up
 your account, the shared password works too). It gives an AI assistant these tools:
 `list_matrices`, `list_tasks` (filter by matrix, persona, quadrant, open or done, progress, overdue/today/week, text), `add_task` (with an
 optional deadline `due_date` + `due_time`), `update_task` (both take `progress`: not_tracked, todo, in_progress, blocked or done, plus a `blocked_reason`), `complete_task`, `delete_task`, `add_matrix` (with a `persona`),
@@ -148,7 +152,7 @@ Both tools store the token as plain text in their config file (`~/.claude.json` 
 files private. Create one token per tool, so you can revoke one without the other.
 
 ## Project layout
-- `public/`: the app (static files). `app.js` is the app, `goals.js` the Goals view, `today.js` the Today page's grouping rules, `task-form.js` the task form's rules, `sync.js` talks to the API, `theme.js` applies the saved light or dark mode before the page draws, and `_headers` sets the security headers. `fonts/` holds Atkinson Hyperlegible Next (SIL Open Font License, see `fonts/OFL.txt`), served with the app so it works offline.
+- `public/`: the app (static files). `app.js` is the app, `goals.js` the Goals view, `today.js` the Today page and its grouping rules, `routes.js` the addresses, `icons.js` the line icons, `task-form.js` the task form's rules, `sync.js` talks to the API, `theme.js` applies the saved light or dark mode before the page draws, and `_headers` sets the security headers. `fonts/` holds Atkinson Hyperlegible Next and, for headings, Familjen Grotesk (SIL Open Font License, see `fonts/OFL.txt`), served with the app so it works offline.
 - `src/`: the Worker, one folder per feature. `worker.js` is the entry point: routing, sign-in checks and the cron.
   - `shared/`: `http.js` (JSON responses and request bodies), `dates.js` (date arithmetic), `validate.js` (field checks), `columns.js` (field-to-column mapping for D1), `base64.js`.
   - `matrix/`: matrices and their tasks. `quadrants.js` holds the quadrant names and the reminder defaults each quadrant gives, `validate.js` what a valid matrix and task look like, `rows.js` their D1 columns, and `calendar.js` builds Google Calendar links.
