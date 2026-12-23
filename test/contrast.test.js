@@ -42,6 +42,9 @@ for (const name of ["light", "chosenDark"]) {
   test(`${name}: ink is readable on every quadrant tint`, () => {
     for (const q of QUADRANTS) assertContrast(tokens, "ink", `q${q}s`, TEXT_CONTRAST);
   });
+  test(`${name}: ink is readable on a tag`, () => {
+    assertContrast(tokens, "ink", "bg", TEXT_CONTRAST);
+  });
   test(`${name}: badge numbers stand out on every quadrant colour`, () => {
     for (const q of QUADRANTS) assertContrast(tokens, `on-q${q}`, `q${q}`, BADGE_CONTRAST);
   });

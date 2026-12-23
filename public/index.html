@@ -146,7 +146,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 /* One line: a true ellipsis, so an unbroken title isn't pushed out of sight, and Blocked shrinks to a mark to leave it room. */
 .tile.oneline .ttitle{display:block;white-space:nowrap;text-overflow:ellipsis}
 .tile.oneline .status.s-blocked{display:inline-block;width:14px;margin-top:2px;padding:0;background:var(--late);font-size:0;line-height:14px;text-align:center}
-.tile.oneline .status.s-blocked::after{content:"!" / "";font-size:11px;color:var(--panel)}
+.tile.oneline .status.s-blocked::after{content:"!";content:"!" / "";font-size:11px;color:var(--panel)}
 /* On a computer the quadrant's heading is one line, to leave the list more room; a long subtitle is cut, not wrapped. */
 @media (min-width:761px){
   .quad .qhead{padding:8px 12px 2px;gap:8px}
@@ -272,7 +272,9 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .stageadd input{width:100%;border:1px dashed var(--line);background:transparent;border-radius:10px;padding:9px 12px}
 .stageadd .dictate input{padding-right:52px}
 .stageadd input:focus{outline:none;border-style:solid;border-color:var(--ink);background:var(--panel)}
-.qtag{color:var(--qc);font-weight:700}
+/* The quadrant shows as a mark: its colour is too faint for text. */
+.qtag{color:var(--ink);font-weight:700}
+.qtag::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--qc);margin-right:5px}
 .psub{display:block;color:var(--muted);font-size:var(--text-s);margin-top:2px}
 .pstats{display:flex;gap:12px;color:var(--muted);font-size:var(--text-s);white-space:nowrap}
 .goaltag{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -380,7 +382,8 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 /* Touch screens: a 44px tap area around the small controls, drawn without changing how they look. */
 @media (pointer:coarse){
   .check,button.status,.mini,.iconbtn,.board,.seg button,.otherline,.inflightline,.backlink,.addhint,[data-do-today],.dot{position:relative}
-  :is(.check,button.status,.mini,.iconbtn,.board,.seg button,.otherline,.inflightline,.backlink,.addhint,[data-do-today],.sheet-close)::before{
+  /* :where() adds no specificity, so the adjustments below always win. */
+  :where(.check,button.status,.mini,.iconbtn,.board,.seg button,.otherline,.inflightline,.backlink,.addhint,[data-do-today],.sheet-close)::before{
     content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
   /* A tick box sits close to its title, so its area leans the other way. */
   .check::before,button.status:not(.s-blocked)::before{left:calc(50% - 2px)}

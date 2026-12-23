@@ -318,7 +318,6 @@ function gcalUrl(t){
   if (!r.allDay) p.set("ctz", Intl.DateTimeFormat().resolvedOptions().timeZone);
   return "https://calendar.google.com/calendar/render?" + p.toString();
 }
-function openGcal(t){ window.open(gcalUrl(t), "_blank", "noopener"); }
 function icsEscape(s){return String(s).replace(/\\/g,"\\\\").replace(/\n/g,"\\n").replace(/[,;]/g,m=>"\\"+m)}
 function downloadICS(list){
   const lines = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Quadrant//Planner//EN","CALSCALE:GREGORIAN"];
@@ -1018,7 +1017,7 @@ function attachQuickAddMics(){
 // A task can be saved out of sight: in the persona Today's filter hides, or outside the one quadrant a phone shows.
 function savedMessage(t, {isNew}){
   const b = board(t.boardId);
-  const isHiddenOnToday = isNew && S.view === "today" && S.todayPersona && b?.persona !== S.todayPersona;
+  const isHiddenOnToday = S.view === "today" && S.todayPersona && b?.persona !== S.todayPersona;
   const isAnotherMatrix = isOneQuadrantPage() && t.boardId !== S.active;
   if (b && (isHiddenOnToday || isAnotherMatrix)) return `${isNew ? "Added to" : "Saved in"} ${b.name}`;
   return isNew ? "Task added" : "Saved";
@@ -1285,13 +1284,18 @@ let sheetOpener = "";  // what to give the focus back to
 function pressOnEnter(input, button){
   input.onkeydown = e => { if (e.key==="Enter"){ e.preventDefault(); button.click(); } };
 }
-// Every sheet gets a close button, whichever function filled it. The page behind it is out of reach while it is open.
+function nameSheetFromHeading(sheet){
+  sheet.querySelector("h2").id = "sheetTitle";
+  sheet.setAttribute("aria-labelledby", "sheetTitle");
+}
+// Every sheet gets a close button and its heading as its name, whichever function filled it. The page behind it is out of reach while it is open.
 function openSheet(){
   Dictation.stopAll();
   const sheet = $("#sheet");
   if (!isSheetOpen()) sheetOpener = focusRefOf(document.activeElement);
   if (!sheet.querySelector(".sheet-close")) sheet.insertAdjacentHTML("afterbegin", `<button type="button" class="sheet-close" aria-label="Close">✕</button>`);
   sheet.querySelector(".sheet-close").onclick = closeSheet;
+  nameSheetFromHeading(sheet);
   $("#scrim").classList.add("open");
   $(".app").inert = true;
   sheet.focus({preventScroll:true});
@@ -1369,8 +1373,11 @@ function orderRow(t){
     fn:()=>{ S.tasks = QuadrantSync.moveWithinQuadrant(S.tasks, t.id, direction); render(); },
   }))};
 }
+// Today sorts what is due by date and time, so a saved order would change nothing there.
+const isOrderedByDate = t => S.view === "today" && Boolean(t.date) && t.date <= today();
 function taskMenu(anchor, t){
-  openMenu(anchor, [quadrantRow(t), orderRow(t), "-", {label:"Delete", icon:"trash", color:"var(--q1)", fn:()=>removeTask(t.id)}]);
+  const orderRows = isOrderedByDate(t) ? [] : [orderRow(t)];
+  openMenu(anchor, [quadrantRow(t), ...orderRows, "-", {label:"Delete", icon:"trash", color:"var(--q1)", fn:()=>removeTask(t.id)}]);
 }
 function boardMenu(anchor, id){
   openMenu(anchor, [
@@ -1520,7 +1527,8 @@ $("#fab").onclick = () => {
   if (S.view==="today") return openTodayForm("");
   if (!personaBoards().length) return toast("Add a matrix first");
   const goal = S.view==="goals" && goalById(S.openGoal);
-  goal ? openEditor(null, {boardId: goal.boardId, goalId: goal.id, q: GOAL_QUADRANT}) : openEditor();
+  const shownQuadrant = isOneQuadrantPage() ? {q: S.quad} : {};
+  openEditor(null, goal ? {boardId: goal.boardId, goalId: goal.id, q: GOAL_QUADRANT} : shownQuadrant);
 };
 $("#inflightBtn").onclick = toggleInflight;
 initGoalEvents();
@@ -1563,7 +1571,6 @@ $("#main").addEventListener("click", e=>{
   if (act==="toggle") toggleDone(t);
   else if (act==="status") statusMenu(e.target.closest("[data-act]"), t);
   else if (act==="edit") openEditor(t);
-  else if (act==="gcal") openGcal(t);
   else if (act==="menu") taskMenu(e.target.closest("[data-act]"), t);
 });
 $("#main").addEventListener("submit", e=>{
