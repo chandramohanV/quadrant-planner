@@ -234,8 +234,6 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .mic[aria-pressed="true"]{color:var(--blocked);animation:mic-pulse 1.2s ease-in-out infinite}
 @keyframes mic-pulse{50%{background:var(--q1s)}}
 @media (prefers-reduced-motion:reduce){.mic[aria-pressed="true"]{animation:none;background:var(--q1s)}}
-.grid3{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.1fr) minmax(0,.8fr);gap:8px}
-.grid3 input{min-width:0}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
 /* Goals: neutral ink and paper; colour inside a goal still only means a task's quadrant. */
 .ghead2{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 14px}
@@ -294,8 +292,21 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 .btn:disabled{opacity:.45;cursor:default}
 .btn{border:1px solid var(--line);background:var(--panel);border-radius:11px;padding:10px 14px;font-weight:650;font-size:14px;display:inline-flex;align-items:center;gap:7px}
 .btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);margin-left:auto}
-.btn.gcal{background:#1a73e8;color:#fff;border-color:#1a73e8}
+.btn.gcal{background:#1a73e8;color:#fff;border-color:#1a73e8;text-decoration:none}
 .btn.danger{color:var(--q1)}
+/* The task form: the rarely used fields fold away, and its buttons stay at the bottom of the sheet, above the keyboard. */
+.more>summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 0;border-top:1px solid var(--line);list-style:none;cursor:pointer;font-size:14px;font-weight:650}
+.more>summary::-webkit-details-marker{display:none}
+.more>summary::after{content:"";flex:none;width:7px;height:7px;margin-right:4px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg)}
+.more[open]{padding-bottom:12px}
+.more[open]>summary{margin-bottom:8px}
+.more[open]>summary::after{transform:rotate(-135deg)}
+.moresum{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere;color:var(--muted);font-weight:400}
+.sheet:has(.editorfoot){padding-bottom:0;scroll-padding-bottom:80px}
+.editorfoot{position:sticky;bottom:0;z-index:2;flex-wrap:nowrap;justify-content:flex-end;margin:0 -20px;padding:12px 20px calc(12px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line)}
+.editorfoot .btn{min-height:44px}
+.editorfoot .btn.primary{margin-left:0}
+.editorfoot .btn.danger{margin-right:auto}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:7px 12px;font-size:14px;font-weight:600;color:var(--muted)}
 .chip.on,.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -461,6 +472,7 @@ header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12p
 <script src="routes.js"></script>
 <script src="goals.js"></script>
 <script src="today.js"></script>
+<script src="task-form.js"></script>
 <script src="dictation.js"></script>
 <script src="app.js"></script>
 </body>

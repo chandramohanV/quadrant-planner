@@ -1007,6 +1007,194 @@ function savedMessage(t, {isNew}){
   if (b && (isHiddenOnToday || isAnotherMatrix)) return `${isNew ? "Added to" : "Saved in"} ${b.name}`;
   return isNew ? "Task added" : "Saved";
 }
+const selectOptionsHTML = (labels, selected) => Object.entries(labels)
+  .map(([value,label])=>`<option value="${value}" ${selected===value?"selected":""}>${label}</option>`).join("");
+function quadrantPickHTML(q){
+  const buttons = [1,2,3,4].map(n=>`<button type="button" data-q="${n}" class="${q===n?"on":""}" style="--qc:${Q[n].c};--qs:${Q[n].s}">${Q[n].name}<small>${Q[n].sub}</small></button>`).join("");
+  return `<div class="field"><label>Quadrant</label><div class="qpick">${buttons}</div></div>`;
+}
+// What nearly every task needs, so it is always on show.
+function mainFieldsHTML(t){
+  return `<div class="field"><label for="fTitle">Task</label><input id="fTitle" value="${esc(t.title)}" placeholder="What needs doing?" autocomplete="off"></div>
+    ${quadrantPickHTML(t.q)}
+    <div class="grid2">
+      <div class="field"><label for="fDate">Date</label><input id="fDate" type="date" value="${esc(t.date)}"></div>
+      <div class="field"><label for="fTime">Time</label><input id="fTime" type="time" value="${esc(t.time)}"></div>
+    </div>`;
+}
+function reminderFieldHTML(){
+  return `<div class="field remind" id="fRemind"><label>Remind me</label>
+      <div class="chips">${REMIND_CHANNELS.map(c=>`<button type="button" class="chip" data-ch="${c}">${CHANNEL_LABELS[c]}</button>`).join("")}</div>
+      <div class="remindwhen">
+        <select id="fWhen" aria-label="When to remind">${selectOptionsHTML(REMIND_BEFORE_LABELS)}<option value="${REMIND_AT_OPTION}">At a specific time…</option></select>
+        <input id="fRemindAt" type="datetime-local" aria-label="Reminder time">
+      </div>
+      <div id="fRemindHint" aria-live="polite"></div>
+    </div>`;
+}
+function progressFieldsHTML(t){
+  return `<div id="fProgressBox">
+      <div class="field"><label for="fProgress">Progress</label><select id="fProgress"><option value="">Not tracked</option>${selectOptionsHTML(QuadrantSync.STATUS_LABELS, t.status)}</select></div>
+      <div class="field" id="fReasonField"><label for="fReason">Blocked because</label><input id="fReason" maxlength="200" value="${esc(t.blockedReason)}" placeholder="What is it waiting on?" autocomplete="off"></div>
+    </div>`;
+}
+function moreFieldsHTML(t, {allPersonas}){
+  const repeatLabels = Object.fromEntries(Object.entries(REPEAT_LABELS).map(([value,label])=>[value, `${label} (practice)`]));
+  return `<details id="fMore" class="more">
+    <summary><span>More options</span><span id="fMoreSummary" class="moresum"></span></summary>
+    <div class="field"><label for="fBoard">Matrix</label><select id="fBoard">${boardOptionsHTML(t.boardId, {allPersonas})}</select></div>
+    <div class="grid2">
+      <div class="field"><label for="fGoal">Goal</label><select id="fGoal">${goalOptionsHTML(t.goalId, {allPersonas})}</select></div>
+      <div class="field"><label for="fStage">Stage</label><select id="fStage"></select></div>
+    </div>
+    <div class="grid2">
+      <div class="field"><label for="fDur">Minutes</label><input id="fDur" type="number" min="5" step="5" value="${t.dur||30}"></div>
+      <div class="field"><label for="fRepeat">Repeat</label><select id="fRepeat"><option value="">Doesn't repeat</option>${selectOptionsHTML(repeatLabels, t.repeat)}</select></div>
+    </div>
+    ${reminderFieldHTML()}
+    ${progressFieldsHTML(t)}
+    <div class="field"><label for="fNotes">Notes</label><textarea id="fNotes" placeholder="Details, links…">${esc(t.notes)}</textarea></div>
+    <div class="btns">
+      <a class="btn gcal" id="fGcal" href="#" target="_blank" rel="noopener">📆 Google Calendar</a>
+      <button class="btn" id="fIcs" title="Apple / Outlook">⬇ .ics</button>
+    </div>
+  </details>`;
+}
+function editorFootHTML(isNew){
+  return `<div class="btns editorfoot">
+      ${isNew?"":`<button class="btn danger" id="fDel">Delete</button>`}
+      <button class="btn" id="fCancel">Cancel</button>
+      <button class="btn primary" id="fSave">${isNew?"Add task":"Save"}</button>
+    </div>`;
+}
+
+// The date and time as typed, which the task only takes on when it is saved.
+const withTypedWhen = t => ({...t, date:$("#fDate").value, time:$("#fTime").value});
+function refreshReminderFields(t){
+  const typed = withTypedWhen(t);
+  $("#sheet").querySelectorAll(".chip").forEach(b=>b.classList.toggle("on", t.remindBy.includes(b.dataset.ch)));
+  const when = $("#fWhen"), at = $("#fRemindAt");
+  [...when.options].forEach(o=>{ if (o.value!==REMIND_AT_OPTION) o.disabled = !typed.date; });
+  when.value = t.remindAt ? REMIND_AT_OPTION : String(t.remindBefore);
+  at.hidden = !t.remindAt; at.value = t.remindAt;
+  $("#fRemind").style.cssText = `--qc:${Q[t.q].c};--qs:${Q[t.q].s}`;
+  $("#fRemindHint").innerHTML = `<p class="rsum">${esc(reminderSummary(typed))}</p>`
+    + `<ul class="rwarn">${reminderWarnings(typed).map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`;
+}
+function bindReminderFields(t){
+  const refresh = () => refreshReminderFields(t);
+  $("#sheet").querySelectorAll(".chip").forEach(b=>b.onclick=()=>{
+    const ch = b.dataset.ch, on = t.remindBy.includes(ch);
+    t.remindBy = REMIND_CHANNELS.filter(c => c===ch ? !on : t.remindBy.includes(c));
+    refresh();
+  });
+  $("#fWhen").onchange = e => {
+    if (e.target.value===REMIND_AT_OPTION) t.remindAt = suggestedRemindAt(withTypedWhen(t));
+    else { t.remindBefore = +e.target.value; t.remindAt = ""; }
+    refresh();
+  };
+  $("#fRemindAt").onchange = e => { t.remindAt = e.target.value; refresh(); };
+  ["#fDate","#fTime"].forEach(id => $(id).addEventListener("input", refresh));
+  refresh();
+}
+// The quadrant decides the reminder's defaults and colour, so picking one redraws the reminder too.
+function bindQuadrantPick(t){
+  const buttons = $("#sheet").querySelectorAll(".qpick button");
+  buttons.forEach(b=>b.onclick=()=>{
+    moveTask(t, +b.dataset.q);
+    buttons.forEach(x=>x.classList.toggle("on",x===b));
+    refreshReminderFields(t);
+  });
+}
+function fillStages(t){
+  const goal = S.goals.find(g => g.id === t.goalId), sel = $("#fStage");
+  sel.innerHTML = `<option value="">No stage</option>` + (goal ? goal.stages.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("") : "");
+  sel.value = goal && goal.stages.some(s => s.id === t.stageId) ? t.stageId : "";
+  sel.disabled = !goal;
+}
+// Choosing a goal moves the task into the goal's matrix; choosing another matrix drops a goal from the old one.
+function bindGoalFields(t){
+  $("#fGoal").onchange = e => {
+    t.goalId = e.target.value; t.stageId = "";
+    const goal = S.goals.find(g => g.id === t.goalId);
+    if (goal) $("#fBoard").value = goal.boardId;
+    fillStages(t);
+  };
+  $("#fBoard").onchange = e => {
+    const goal = S.goals.find(g => g.id === t.goalId);
+    if (goal && goal.boardId !== e.target.value){ t.goalId = ""; t.stageId = ""; $("#fGoal").value = ""; fillStages(t); }
+  };
+  $("#fStage").onchange = e => { t.stageId = e.target.value; };
+  fillStages(t);
+}
+// A repeating task is practice, not progress, so repeat hides the Progress fields.
+function bindRepeatAndProgress(t){
+  const refreshProgress = () => {
+    $("#fProgressBox").hidden = Boolean(t.repeat);
+    $("#fReasonField").hidden = $("#fProgress").value !== "blocked";
+  };
+  $("#fProgress").onchange = refreshProgress;
+  $("#fRepeat").onchange = e => {
+    t.repeat = e.target.value;
+    if (t.repeat) $("#fProgress").value = "";
+    refreshProgress();
+    if (t.repeat && !$("#fDate").value){ $("#fDate").value = today(); refreshReminderFields(t); }
+  };
+  refreshProgress();
+}
+function refreshMoreSummary(t){
+  $("#fMoreSummary").textContent = TaskForm.moreSummary({
+    matrixName: $("#fBoard").selectedOptions[0]?.textContent,
+    goalTitle: S.goals.find(g => g.id === t.goalId)?.title,
+    repeatLabel: REPEAT_LABELS[t.repeat],
+    hasReminder: hasReminder(withTypedWhen(t)),
+    statusLabel: QuadrantSync.STATUS_LABELS[$("#fProgress").value],
+    hasNotes: Boolean($("#fNotes").value.trim()),
+  });
+}
+// Listens around the fields, so it runs after each field's own handler has updated the task.
+function bindMoreSummary(t){
+  const refresh = () => refreshMoreSummary(t);
+  ["input","change","click"].forEach(type => $("#fFields").addEventListener(type, refresh));
+  refresh();
+}
+
+function readEditor(t){
+  Object.assign(t, withTypedWhen(t));
+  t.title=$("#fTitle").value.trim(); t.boardId=$("#fBoard").value;
+  t.dur=Math.round(+$("#fDur").value)||30; t.notes=$("#fNotes").value.trim();
+  if (t.repeat && !t.date) t.date = today();  // a repeating task always has a next session
+  Object.assign(t, QuadrantSync.setStatus(t, t.repeat ? "" : $("#fProgress").value, $("#fReason").value, Date.now()));
+  return t;
+}
+// Shows the field that stops a save, opening More options when it is in there.
+function pointAtField(selector, message){
+  const field = $(selector), more = field.closest("details");
+  if (more) more.open = true;
+  field.focus();
+  toast(message);
+}
+// Stores what the form says. False leaves the form open on the field to fix.
+function commitEditor(t, {onCommit}){
+  const minutesProblem = TaskForm.minutesProblem($("#fDur").value);
+  const saved = readEditor(t);
+  if (!saved.title){ pointAtField("#fTitle", "Give the task a name"); return false; }
+  if (minutesProblem){ pointAtField("#fDur", minutesProblem); return false; }
+  const i = S.tasks.findIndex(x=>x.id===saved.id); i>=0 ? S.tasks[i]=saved : S.tasks.push(saved);
+  // One quadrant open on a phone stays put; the toast says where the task went.
+  if (S.view==="matrix" && !isOneQuadrantPage()) S.active = saved.boardId;
+  onCommit?.();
+  return true;
+}
+function bindEditorActions(t, {isNew, onCommit}){
+  const commit = () => commitEditor(t, {onCommit});
+  $("#fCancel").onclick = closeSheet;
+  $("#fSave").onclick = () => { if (commit()){ closeSheet(); render(); toast(savedMessage(t, {isNew})); } };
+  $("#fGcal").onclick = e => { if (!commit()){ e.preventDefault(); return; } e.currentTarget.href = gcalUrl(t); render(); toast("Opening Google Calendar…"); };
+  $("#fIcs").onclick = () => { if (commit()){ render(); downloadICS([t]); } };
+  if (!isNew) $("#fDel").onclick = () => removeTask(t.id, true);
+  $("#fTitle").onkeydown = e => { if (e.key==="Enter") $("#fSave").click(); };
+}
 // presets fill a new task, e.g. its goal and stage when it's added from a goal. onCommit runs once the task is stored.
 // Opened on Today, the Matrix and Goal lists cover both personas.
 function openEditor(t, presets = {}, {onCommit} = {}){
@@ -1014,123 +1202,21 @@ function openEditor(t, presets = {}, {onCommit} = {}){
   const isNew = !t;
   t = t ? {...t} : newTask({boardId: S.view!=="matrix" && S.listBoard!=="all" ? S.listBoard : S.active, q:openEditor.q||1, title:"", ...presets});
   openEditor.q = null;
-  const sh = $("#sheet");
-  sh.innerHTML = `<h2>${isNew?"New task":"Edit task"}</h2>
-    <div class="field"><label>Task</label><input id="fTitle" value="${esc(t.title)}" placeholder="What needs doing?" autocomplete="off"></div>
-    <div class="field"><label>Quadrant</label><div class="qpick">${[1,2,3,4].map(n=>`<button type="button" data-q="${n}" class="${t.q===n?"on":""}" style="--qc:${Q[n].c};--qs:${Q[n].s}">${Q[n].name}<small>${Q[n].sub}</small></button>`).join("")}</div></div>
-    <div class="field"><label>Matrix</label><select id="fBoard">${boardOptionsHTML(t.boardId, {allPersonas})}</select></div>
-    <div class="grid2">
-      <div class="field"><label for="fGoal">Goal</label><select id="fGoal">${goalOptionsHTML(t.goalId, {allPersonas})}</select></div>
-      <div class="field"><label for="fStage">Stage</label><select id="fStage"></select></div>
-    </div>
-    <div class="grid3">
-      <div class="field"><label>Date</label><input id="fDate" type="date" value="${esc(t.date)}"></div>
-      <div class="field"><label>Time</label><input id="fTime" type="time" value="${esc(t.time)}"></div>
-      <div class="field"><label>Minutes</label><input id="fDur" type="number" min="5" step="5" value="${t.dur||30}"></div>
-    </div>
-    <div class="field"><label for="fRepeat">Repeat</label><select id="fRepeat"><option value="">Doesn't repeat</option>${Object.entries(REPEAT_LABELS).map(([v,label])=>`<option value="${v}" ${t.repeat===v?"selected":""}>${label} (practice)</option>`).join("")}</select></div>
-    <div class="field remind" id="fRemind"><label>Remind me</label>
-      <div class="chips">${REMIND_CHANNELS.map(c=>`<button type="button" class="chip" data-ch="${c}">${CHANNEL_LABELS[c]}</button>`).join("")}</div>
-      <div class="remindwhen">
-        <select id="fWhen" aria-label="When to remind">${Object.entries(REMIND_BEFORE_LABELS).map(([m,label])=>`<option value="${m}">${label}</option>`).join("")}<option value="${REMIND_AT_OPTION}">At a specific time…</option></select>
-        <input id="fRemindAt" type="datetime-local" aria-label="Reminder time">
-      </div>
-      <div id="fRemindHint" aria-live="polite"></div>
-    </div>
-    <div id="fProgressBox">
-      <div class="field"><label for="fProgress">Progress</label><select id="fProgress"><option value="">Not tracked</option>${QuadrantSync.STATUSES.map(s=>`<option value="${s}" ${t.status===s?"selected":""}>${QuadrantSync.STATUS_LABELS[s]}</option>`).join("")}</select></div>
-      <div class="field" id="fReasonField"><label for="fReason">Blocked because</label><input id="fReason" maxlength="200" value="${esc(t.blockedReason)}" placeholder="What is it waiting on?" autocomplete="off"></div>
-    </div>
-    <div class="field"><label>Notes</label><textarea id="fNotes" placeholder="Details, links…">${esc(t.notes)}</textarea></div>
-    <div class="btns">
-      <a class="btn gcal" id="fGcal" href="#" target="_blank" rel="noopener" style="text-decoration:none">📆 Google Calendar</a>
-      <button class="btn" id="fIcs" title="Apple / Outlook">⬇ .ics</button>
-      ${isNew?"":`<button class="btn danger" id="fDel">Delete</button>`}
-      <button class="btn" id="fCancel">Cancel</button>
-      <button class="btn primary" id="fSave">${isNew?"Add task":"Save"}</button>
-    </div>`;
+  const sheet = $("#sheet");
+  sheet.innerHTML = `<h2>${isNew?"New task":"Edit task"}</h2>
+    <div id="fFields">${mainFieldsHTML(t)}${moreFieldsHTML(t, {allPersonas})}</div>
+    ${editorFootHTML(isNew)}`;
   Dictation.attachMic($("#fTitle"), {label:"Dictate task", onError:toast});
   Dictation.attachMic($("#fNotes"), {label:"Dictate notes", onError:toast});
-  const refreshReminder = () => {
-    const hasDate = Boolean($("#fDate").value);
-    sh.querySelectorAll(".chip").forEach(b=>b.classList.toggle("on", t.remindBy.includes(b.dataset.ch)));
-    const when = $("#fWhen"), at = $("#fRemindAt");
-    [...when.options].forEach(o=>{ if (o.value!==REMIND_AT_OPTION) o.disabled = !hasDate; });
-    when.value = t.remindAt ? REMIND_AT_OPTION : String(t.remindBefore);
-    at.hidden = !t.remindAt; at.value = t.remindAt;
-    const current = {...t, date:$("#fDate").value, time:$("#fTime").value};
-    $("#fRemind").style.cssText = `--qc:${Q[t.q].c};--qs:${Q[t.q].s}`;
-    $("#fRemindHint").innerHTML = `<p class="rsum">${esc(reminderSummary(current))}</p>`
-      + `<ul class="rwarn">${reminderWarnings(current).map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`;
-  };
-  sh.querySelectorAll(".qpick button").forEach(b=>b.onclick=()=>{ moveTask(t, +b.dataset.q); sh.querySelectorAll(".qpick button").forEach(x=>x.classList.toggle("on",x===b)); refreshReminder(); });
-  sh.querySelectorAll(".chip").forEach(b=>b.onclick=()=>{
-    const ch = b.dataset.ch, on = t.remindBy.includes(ch);
-    t.remindBy = REMIND_CHANNELS.filter(c => c===ch ? !on : t.remindBy.includes(c));
-    refreshReminder();
-  });
-  $("#fWhen").onchange = e => {
-    if (e.target.value===REMIND_AT_OPTION) t.remindAt = suggestedRemindAt({...t, date:$("#fDate").value, time:$("#fTime").value});
-    else { t.remindBefore = +e.target.value; t.remindAt = ""; }
-    refreshReminder();
-  };
-  $("#fRemindAt").onchange = e => { t.remindAt = e.target.value; refreshReminder(); };
-  ["#fDate","#fTime"].forEach(id => $(id).addEventListener("input", refreshReminder));
-  refreshReminder();
-  const fillStages = () => {
-    const goal = S.goals.find(g => g.id === t.goalId), sel = $("#fStage");
-    sel.innerHTML = `<option value="">No stage</option>` + (goal ? goal.stages.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("") : "");
-    sel.value = goal && goal.stages.some(s => s.id === t.stageId) ? t.stageId : "";
-    sel.disabled = !goal;
-  };
-  fillStages();
-  // Choosing a goal moves the task into the goal's matrix; choosing another matrix drops a goal from the old one.
-  $("#fGoal").onchange = e => {
-    t.goalId = e.target.value; t.stageId = "";
-    const goal = S.goals.find(g => g.id === t.goalId);
-    if (goal) $("#fBoard").value = goal.boardId;
-    fillStages();
-  };
-  $("#fBoard").onchange = e => {
-    const goal = S.goals.find(g => g.id === t.goalId);
-    if (goal && goal.boardId !== e.target.value){ t.goalId = ""; t.stageId = ""; $("#fGoal").value = ""; fillStages(); }
-  };
-  $("#fStage").onchange = e => { t.stageId = e.target.value; };
-  // A repeating task is practice, not progress, so repeat hides the Progress fields.
-  const refreshProgress = () => {
-    $("#fProgressBox").hidden = Boolean(t.repeat);
-    $("#fReasonField").hidden = $("#fProgress").value !== "blocked";
-  };
-  $("#fProgress").onchange = refreshProgress;
-  refreshProgress();
-  $("#fRepeat").onchange = e => {
-    t.repeat = e.target.value;
-    if (t.repeat) $("#fProgress").value = "";
-    refreshProgress();
-    if (t.repeat && !$("#fDate").value){ $("#fDate").value = today(); refreshReminder(); }
-  };
-  const collect = () => {
-    t.title=$("#fTitle").value.trim(); t.boardId=$("#fBoard").value; t.date=$("#fDate").value; t.time=$("#fTime").value;
-    t.dur=Math.round(+$("#fDur").value)||30; t.notes=$("#fNotes").value.trim();
-    if (t.repeat && !t.date) t.date = today();  // a repeating task always has a next session
-    Object.assign(t, QuadrantSync.setStatus(t, t.repeat ? "" : $("#fProgress").value, $("#fReason").value, Date.now()));
-    return t;
-  };
-  const commit = () => {
-    collect(); if (!t.title){ $("#fTitle").focus(); toast("Give the task a name"); return false; }
-    const i = S.tasks.findIndex(x=>x.id===t.id); i>=0 ? S.tasks[i]=t : S.tasks.push(t);
-    // One quadrant open on a phone stays put; the toast says where the task went.
-    if (S.view==="matrix" && !isOneQuadrantPage()) S.active = t.boardId;
-    onCommit?.();
-    return true;
-  };
-  $("#fCancel").onclick = closeSheet;
-  $("#fSave").onclick = () => { if (commit()){ closeSheet(); render(); toast(savedMessage(t, {isNew})); } };
-  $("#fGcal").onclick = e => { if (!commit()){ e.preventDefault(); return; } e.currentTarget.href = gcalUrl(t); render(); toast("Opening Google Calendar…"); };
-  $("#fIcs").onclick = () => { if (commit()){ render(); downloadICS([t]); } };
-  if (!isNew) $("#fDel").onclick = () => removeTask(t.id, true);
-  $("#fTitle").onkeydown = e => { if (e.key==="Enter") $("#fSave").click(); };
-  openSheet(); if (isNew) setTimeout(()=>$("#fTitle").focus(), 50);
+  bindQuadrantPick(t);
+  bindReminderFields(t);
+  bindGoalFields(t);
+  bindRepeatAndProgress(t);
+  bindMoreSummary(t);
+  bindEditorActions(t, {isNew, onCommit});
+  openSheet();
+  sheet.scrollTop = 0;  // the sheet keeps its scroll position from the last time it was used
+  if (isNew) setTimeout(()=>$("#fTitle").focus(), 50);
 }
 function removeTask(id, fromSheet){
   const t = task(id); if (!t) return;
