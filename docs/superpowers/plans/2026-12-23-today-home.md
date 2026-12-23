@@ -39,7 +39,7 @@
 **Files:** Create `public/today.js`, `test/today.test.js`. Modify `public/index.html` (load `today.js` after `goals.js`), `public/sw.js` (add to `ASSETS`).
 
 **Interfaces:** Produces global `TodayRules` (same IIFE style as `QuadrantSync`; load it in the test the way test/sync.test.js loads sync.js):
-- `groupTasks(tasks, todayIso, keepDone = () => false) -> {overdue, today, inProgress, makeTimeFor}`, arrays of the given task objects. A done task is left out unless `keepDone(task)` is true; then it is grouped by its date as if open.
+- `groupTasks(tasks, todayIso, statusBeforeDone = () => null) -> {overdue, today, inProgress, makeTimeFor}`, arrays of the given task objects. For a done task `statusBeforeDone(task)` gives its status before the tick, and it is grouped as if still open; null leaves it out.
 - `countLeft(groups) -> number`: tasks in overdue + today that are not done.
 
 - [ ] **Step 1: Failing tests** in `test/today.test.js`, today = "2026-12-23":
@@ -47,7 +47,7 @@
   - today: 09:00, 14:00, then untimed by quadrant 1, 2, 4
   - status "doing" or "blocked" without a due date → inProgress; the same dated today → only in today; status "todo" → not in inProgress
   - makeTimeFor: only q 2, no date, saved order; a "doing" q 2 task is only in inProgress
-  - done tasks are dropped; with `keepDone` returning true a done task dated today stays in today and `countLeft` excludes it
+  - done tasks are dropped; a kept done task dated today stays in today and `countLeft` excludes it
   - each task appears at most once over all groups; the input array is not reordered; empty input gives four empty arrays
 - [ ] **Step 2:** `node --test test/today.test.js` fails.
 - [ ] **Step 3:** Implement `TodayRules`.
@@ -65,7 +65,7 @@
 - [ ] **Step 1: Routes.** `parsePath("/today")` → `{persona: null, view: "today"}`, meaning keep the last persona; `pathFor(persona, "today")` → `/today`. `/` and unknown paths replace the address with `/today`. Title on Today: `Quadrant · Today`. Move `VIEW_SEGMENTS`, `pathFor`, `parsePath` to a new `public/routes.js` as global `Routes` (IIFE taking nothing; persona ids from `QuadrantSync.PERSONA_IDS`), loaded after sync.js and added to `ASSETS`, and test in `test/routes.test.js`: every persona/view round-trips, `/today`, `/`→null, `/nope`→null, `/work/goals/x`→null.
 - [ ] **Step 2: Navigation.** Tabs Today, Matrix, Goals, All tasks. Phone: `.viewbar` fixed at the bottom (safe-area aware) with + at its right; page has bottom room so the last item clears it, toast sits above it. Wider: in the header row, + beside the tabs, not floating. Current tab has `aria-current="page"`; drop `role="tablist"`. Phone header is one row: logo, persona switch, sync text, theme, ⋯. `.subbar` is one row that scrolls sideways; hidden on Today. Shorten the other-persona text to `Personal: 3 open · 1 due`.
 - [ ] **Step 3: Persona filter.** The switch gets an **All** button, visible only on Today. On Today a click sets `S.todayPersona` (and for Work/Personal also the current persona) and re-renders without leaving Today. Elsewhere it navigates as before.
-- [ ] **Step 4: Page.** Render the spec's Today section into `#main` as `<div class="todaypage"><section class="todaylist">…</section><aside class="todayside"></aside></div>`; use `isInMatrix` as `keepDone`. "Do today" sets the date by task id and offers `showUndo("Moved to today", …)`. "Show all N" expands in place (in memory only). Tasks keep working through the existing `#main` click handler (`data-id`, `data-act`); long-press opens the task menu here too.
+- [ ] **Step 4: Page.** Render the spec's Today section into `#main` as `<div class="todaypage"><section class="todaylist">…</section><aside class="todayside"></aside></div>`; pass `statusBeforeDone(task)` (third parameter of `groupTasks`): the status a just-ticked task had before the tick, or null once its Undo time is over; keep that status beside the timer in the `leaving` map. "Do today" sets the date by task id and offers `showUndo("Moved to today", …)`. "Show all N" expands in place (in memory only). Tasks keep working through the existing `#main` click handler (`data-id`, `data-act`); long-press opens the task menu here too.
 - [ ] **Step 5: Add box.** `newTask({boardId, q: 2, title, date: today()})`, `boardId` = current persona's active matrix, else the first matrix, else toast "Add a matrix first". Focus returns to the box. Voice mic as on the other quick-add boxes. The destination line opens the editor with `{title, boardId, q: 2, date}`; + on Today opens the same without a title.
 - [ ] **Step 6: Editor across personas.** Opened on Today, the Matrix and Goal lists cover both personas; on other views unchanged.
 - [ ] **Step 7:** Browser check at 390x844, 320x568 and 1280x800, light and dark: the groups; add; Do today and Undo; tick and Undo; filter; edit a Personal task while the persona is Work and save (matrix unchanged); reload and Back/Forward; no sideways scroll (`document.documentElement.scrollWidth <= innerWidth`).
