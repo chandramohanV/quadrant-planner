@@ -1,7 +1,7 @@
 // The Today page: which tasks of every matrix it lists, under which heading, and how the page shows and changes them.
 // Loaded before app.js; the page functions use app.js's state and helpers (S, render, esc, …) when they run.
+const SCHEDULE_QUADRANT = 2;
 const TodayRules = (() => {
-  const SCHEDULE_QUADRANT = 2;
   const UNTIMED = "99:99"; // sorts after every clock time
   const STARTED_STATUSES = ["doing", "blocked"];
 
@@ -42,7 +42,6 @@ const TodayRules = (() => {
 /* ---------- Today page ---------- */
 const TODAY_GROUP_TITLES = {overdue:"Overdue", today:"Today", inProgress:"In progress", makeTimeFor:"Make time for"};
 const MAKE_TIME_SHOWN = 3;
-const TODAY_ADD_QUADRANT = 2;
 // Kept in memory, so that a re-render neither loses what is typed nor closes "Show all".
 let todayDraft = "";
 let showAllMakeTime = false;
@@ -56,15 +55,20 @@ function todayTasks(){
 // Where the add box puts a task: the persona on show, so that it doesn't vanish behind the filter.
 const todayTargetBoardId = () => activeBoardIdOf(S.todayPersona || S.persona) ?? S.boards[0]?.id ?? null;
 
-function todayRowHTML(t, {canDoToday = false} = {}){
-  const persona = board(t.boardId)?.persona;
+// One quiet label for where a task lives.
+function todayWhereHTML(t){
+  const b = board(t.boardId);
+  return b ? `<span class="twhere">${PERSONA_LABELS[b.persona]} · ${esc(b.name)}</span>` : "";
+}
+
+function todayRowHTML(t, {canDoToday = false, showDay = true} = {}){
   const doTodayButton = canDoToday && !t.done ? `<button class="btn small" data-do-today>Do today</button>` : "";
   return `<div class="trow ${t.done ? "done" : ""}" data-id="${esc(t.id)}" style="--qc:${Q[t.q].c}">
     <span class="qnum" title="${Q[t.q].name}">${t.q}</span>
     ${checkHTML(t)}
     <div class="tmain">
       <div class="cbody" data-act="edit"><div class="ct">${esc(t.title)}${blockedLineHTML(t)}</div>
-        <div class="cmeta">${persona ? `<span class="tag">${PERSONA_LABELS[persona]}</span>` : ""}${metaTags(t, true)}</div></div>
+        <div class="cmeta">${todayWhereHTML(t)}${metaTags(t, false, {showDay})}</div></div>
       ${doTodayButton}
     </div>
     <button class="mini" data-act="menu" title="More" aria-label="More">⋮</button>
@@ -74,10 +78,11 @@ function todayRowHTML(t, {canDoToday = false} = {}){
 function todayGroupHTML(name, tasks){
   if (!tasks.length) return "";
   const canDoToday = name === "makeTimeFor";
+  const showDay = name !== "today";
   const shown = canDoToday && !showAllMakeTime ? tasks.slice(0, MAKE_TIME_SHOWN) : tasks;
   const more = shown.length < tasks.length ? `<button class="showall" data-show-all>Show all ${tasks.length}</button>` : "";
   return `<section class="tgroup"><h3>${TODAY_GROUP_TITLES[name]}</h3>
-    <div class="rows">${shown.map(t => todayRowHTML(t, {canDoToday})).join("")}${more}</div></section>`;
+    <div class="rows">${shown.map(t => todayRowHTML(t, {canDoToday, showDay})).join("")}${more}</div></section>`;
 }
 
 function todayHeadHTML(groups){
@@ -90,7 +95,7 @@ function todayHeadHTML(groups){
 
 function todayAddHTML(){
   const target = board(todayTargetBoardId());
-  const hint = target ? `<button type="button" class="addhint" data-add-details>Adds to ${esc(target.name)} · ${Q[TODAY_ADD_QUADRANT].name} · today</button>` : "";
+  const hint = target ? `<button type="button" class="addhint" data-add-details>Adds to ${esc(target.name)} · ${Q[SCHEDULE_QUADRANT].name} · today</button>` : "";
   return `<form class="todayadd"><input value="${esc(todayDraft)}" placeholder="+ Add a task" enterkeyhint="done" autocomplete="off" aria-label="Add a task for today"></form>${hint}`;
 }
 
@@ -114,21 +119,32 @@ function restoreTodayAddSelection(selection){
   input.setSelectionRange(...selection);
 }
 
-const todayTaskFields = (boardId, title) => ({boardId, q: TODAY_ADD_QUADRANT, title, date: today()});
+const todayTaskFields = (boardId, title) => ({boardId, q: SCHEDULE_QUADRANT, title, date: today()});
+
+// A task added on Today can land in the persona the filter hides, so say where it went.
+function addedMessage(t){
+  const b = board(t.boardId);
+  const isHidden = S.view === "today" && S.todayPersona && b && b.persona !== S.todayPersona;
+  return isHidden ? `Added to ${b.name}` : "Task added";
+}
 
 function addTodayTask(){
   const title = todayDraft.trim(); if (!title) return;
   const boardId = todayTargetBoardId(); if (!boardId) return toast("Add a matrix first");
-  S.tasks.push(newTask(todayTaskFields(boardId, title)));
+  const added = newTask(todayTaskFields(boardId, title));
+  S.tasks.push(added);
   todayDraft = "";
   render();
+  const message = addedMessage(added);
+  if (message !== "Task added") toast(message);  // a task that shows up in the list needs no toast
   todayAddInput()?.focus();
 }
 
 // The full form, to choose something other than what the add box would.
 function openTodayForm(title){
   const boardId = todayTargetBoardId(); if (!boardId) return toast("Add a matrix first");
-  openEditor(null, todayTaskFields(boardId, title), {onCommit: () => { todayDraft = ""; }});
+  const clearsDraft = title ? {onCommit: () => { todayDraft = ""; }} : {};  // opened without it, the draft is left alone
+  openEditor(null, todayTaskFields(boardId, title), clearsDraft);
 }
 
 function setTaskDate(id, date){

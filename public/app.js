@@ -25,32 +25,40 @@ function toggleDone(t){
     toast(`Session ${t.doneCount} logged, 🔥 ${t.streak} in a row. Next: ${shortDate(t.date)}`, 3000);
     return;
   }
-  const {done: wasDone, status: statusBefore} = t;
+  const wasDone = t.done, before = progressOf(t);
   Object.assign(t, QuadrantSync.setDone(t, !t.done, Date.now()));
-  afterDoneChange(t, wasDone, statusBefore);
+  afterDoneChange(t, wasDone, before);
 }
 // A task just finished stays on its card for a few seconds so a mis-tick can be undone, then leaves the quadrant.
 // The same window as the Undo toast, so the card never leaves while Undo is still offered.
 const UNDO_WINDOW_MS = 5000;
-const leaving = new Map();  // task id -> {timer, statusBefore}; in memory only, so a reload simply drops finished tasks
+const leaving = new Map();  // task id -> {timer, before}; in memory only, so a reload simply drops finished tasks
 const isInMatrix = t => !t.done || leaving.has(t.id);
 // Today groups a just-ticked task by the status it had, so it keeps its place until it leaves.
-const statusBeforeDone = t => leaving.get(t.id)?.statusBefore ?? null;
+const statusBeforeDone = t => leaving.get(t.id)?.before.status ?? null;
+// What finishing a task overwrites, so that Undo can put it back.
+const progressOf = ({status, blockedReason}) => ({status, blockedReason});
 function stopLeaving(id){ clearTimeout(leaving.get(id)?.timer); leaving.delete(id); }
-function startLeaving(id, statusBefore){
+function startLeaving(id, before){
   stopLeaving(id);
   const timer = setTimeout(() => { leaving.delete(id); render(); }, UNDO_WINDOW_MS);
-  leaving.set(id, {timer, statusBefore});
+  leaving.set(id, {timer, before});
 }
 function reopenTask(t){
   stopLeaving(t.id);
   Object.assign(t, QuadrantSync.setDone(t, false, Date.now()));
   render();
 }
-function afterDoneChange(t, wasDone, statusBefore){
+function undoDone(id, before){
+  const t = task(id); if (!t) return;
+  stopLeaving(id);
+  Object.assign(t, QuadrantSync.setDone(t, false, Date.now()), before);
+  render();
+}
+function afterDoneChange(t, wasDone, before){
   if (t.done && !wasDone){
-    startLeaving(t.id, statusBefore); render();
-    showUndo("Done", () => { const current = task(t.id); if (current) reopenTask(current); });
+    startLeaving(t.id, before); render();
+    showUndo("Done", () => undoDone(t.id, before));
     return;
   }
   if (!t.done) stopLeaving(t.id);
@@ -76,9 +84,9 @@ async function chooseStatus(t, status){
     reason = await askText("Blocked because…", t.blockedReason, "Reason (optional)", true);
     if (reason === null) return;
   }
-  const {done: wasDone, status: statusBefore} = t;
+  const wasDone = t.done, before = progressOf(t);
   Object.assign(t, QuadrantSync.setStatus(t, status, reason, Date.now()));
-  afterDoneChange(t, wasDone, statusBefore);
+  afterDoneChange(t, wasDone, before);
   if (!t.done || wasDone) toast(`Progress: ${QuadrantSync.STATUS_LABELS[status]}`);
 }
 function statusMenu(anchor, t){
@@ -718,7 +726,8 @@ async function addMatrix(){
 }
 
 /* ---------- Rendering ---------- */
-function metaTags(t, showBoard, {showGoal = true} = {}){
+// showDay false leaves the date out where a heading already says it, keeping the time.
+function metaTags(t, showBoard, {showGoal = true, showDay = true} = {}){
   const out = [];
   if (showBoard){ const b = board(t.boardId); if (b) out.push(`<span class="tag">${esc(b.name)}</span>`); }
   const goal = showGoal && S.goals.find(g => g.id === t.goalId);
@@ -727,8 +736,9 @@ function metaTags(t, showBoard, {showGoal = true} = {}){
   if (t.date){
     const late = !t.done && t.date < today();
     const d = new Date(t.date+"T00:00");
-    const label = t.date===today() ? "Today" : d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
-    out.push(`<span class="tag ${late?"late":""}">${label}${t.time?", "+esc(t.time):""}</span>`);
+    const day = t.date===today() ? "Today" : d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
+    const when = [showDay ? day : "", esc(t.time)].filter(Boolean).join(", ");
+    if (when) out.push(`<span class="tag ${late?"late":""}">${when}</span>`);
   }
   if (hasReminder(t)) out.push(`<span class="tag" title="${esc(reminderSummary(t))}">🔔</span>`);
   if (t.notes) out.push(`<span class="tag">📝</span>`);
@@ -975,7 +985,7 @@ function openEditor(t, presets = {}, {onCommit} = {}){
     return true;
   };
   $("#fCancel").onclick = closeSheet;
-  $("#fSave").onclick = () => { if (commit()){ closeSheet(); render(); toast(isNew?"Task added":"Saved"); } };
+  $("#fSave").onclick = () => { if (commit()){ closeSheet(); render(); toast(isNew ? addedMessage(t) : "Saved"); } };
   $("#fGcal").onclick = e => { if (!commit()){ e.preventDefault(); return; } e.currentTarget.href = gcalUrl(t); render(); toast("Opening Google Calendar…"); };
   $("#fIcs").onclick = () => { if (commit()){ render(); downloadICS([t]); } };
   if (!isNew) $("#fDel").onclick = () => removeTask(t.id, true);

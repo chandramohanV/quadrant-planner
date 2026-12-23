@@ -147,7 +147,7 @@ function openGoalEditor(goal){
   const isNew = !goal;
   const g = goal ? {...goal} : {id: uid(), boardId: "", title: "", why: "", targetDate: "", done: false, created: Date.now(), stages: []};
   const matrixOptions = (isNew ? `<option value="${NEW_MATRIX}">A new matrix for this goal</option>` : "")
-    + personaBoards().map(b => `<option value="${esc(b.id)}" ${b.id === g.boardId ? "selected" : ""}>${esc(b.name)}</option>`).join("");
+    + boardOptionsHTML(g.boardId);
   $("#sheet").innerHTML = `<h2>${isNew ? "New goal" : "Edit goal"}</h2>
     <div class="field"><label for="gTitle">Goal</label><input id="gTitle" value="${esc(g.title)}" placeholder="What do you want to learn or achieve?" autocomplete="off"></div>
     <div class="field"><label for="gWhy">Why it matters</label><textarea id="gWhy" placeholder="e.g. Talk with family on the trip in March">${esc(g.why)}</textarea></div>
