@@ -956,9 +956,9 @@ function removeTask(id, fromSheet){
   showUndo(`Deleted "${t.title.slice(0,24)}"`, ()=>{ S.tasks.splice(idx,0,t); render(); });
 }
 function showUndo(msg, undo){
-  const tt=$("#toast"); tt.innerHTML = esc(msg)+` · <u style="pointer-events:auto;cursor:pointer" id="undo">Undo</u>`; tt.style.pointerEvents="auto"; tt.classList.add("show");
+  const tt=$("#toast"); tt.innerHTML = esc(msg)+` · <u id="undo">Undo</u>`; tt.classList.add("show");
   $("#undo").onclick = ()=>{ undo(); tt.classList.remove("show"); };
-  clearTimeout(toast._t); toast._t=setTimeout(()=>{tt.classList.remove("show"); tt.style.pointerEvents="none";},UNDO_WINDOW_MS);
+  clearTimeout(toast._t); toast._t=setTimeout(()=>tt.classList.remove("show"),UNDO_WINDOW_MS);
 }
 // Resolves to the trimmed text, or null on cancel (and on empty text unless allowEmpty).
 function askText(title, value, label, allowEmpty = false){
