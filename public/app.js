@@ -1029,7 +1029,11 @@ document.addEventListener("click", e=>{ if (!e.target.closest("#menu, [data-act=
 function quadrantRow(t){
   return {label:"Quadrant", buttons:[1,2,3,4].map(n=>({
     text:n, name:`${n} · ${Q[n].name}`, pressed:t.q===n, style:`--qc:${Q[n].c};--qs:${Q[n].s}`,
-    fn:()=>{ if (t.q===n) return; moveTask(t, n); render(); toast(`Moved to ${Q[n].name}`); },
+    fn:()=>{
+      const current = task(t.id);  // a background refresh replaces the task objects while the menu is open
+      if (!current || current.q===n) return;
+      moveTask(current, n); render(); toast(`Moved to ${Q[n].name}`);
+    },
   }))};
 }
 const ORDER_MOVES = [
